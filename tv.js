@@ -22,6 +22,7 @@
   const isToday = (key) => String(key || '').startsWith(TODAY_KEY);
   const onlyToday = new URLSearchParams(location.search).get('slide') === 'today';
   const todaySlide = window.TvToday ? window.TvToday.create({ audience: 'teachers' }) : null;
+  let olympiadPage = 0, olympiadsShown = false;
   // Keys are teacher names, ten to a page, so a refresh keeps the place in the list. The slide is
   // a page of its own: «today:N» and nine «pad:» keys; the last grid page is padded the same way.
   const PAD = 'pad:';
@@ -30,13 +31,13 @@
 
   // Where the slide goes: after a full round of grid pages; every other page when there is only
   // one page, before 08:00 and after the lessons; alone when there is no grid.
-  function withToday(names, s, m) {
+  function withToday(names, s, m, olympiadPageCount) {
     if (!todaySlide || !todaySlide.available(m)) return names;
     const chunks = [];
     for (let i = 0; i < names.length; i += ROWS) chunks.push(names.slice(i, i + ROWS));
     const slide = (n) => [`${TODAY_KEY}:${n}`, ...Array.from({ length: ROWS - 1 }, (_, j) => `${PAD}${n}:${j}`)];
     const page = (chunk, n) => chunk.concat(Array.from({ length: ROWS - chunk.length }, (_, j) => `${PAD}g${n}:${j}`));
-    if (onlyToday || !chunks.length) return slide(0);
+    if (onlyToday || !chunks.length) return Array.from({ length: Math.max(1, olympiadPageCount) }, (_, i) => slide(i)).flat();
     if (chunks.length === 1 || s.type === 'before' || s.type === 'after') return chunks.flatMap((chunk, i) => [...page(chunk, i), ...slide(i)]);
     return [...chunks.flatMap(page), ...slide(0)];
   }
@@ -137,7 +138,12 @@
       for (let n = first; n <= last; n += 1) cols.push(n);
     }
     const names = shown.map((x) => x.teacher);
-    view = { m, s, cols, names, gridPages: Math.ceil(names.length / ROWS), teachers: new Map(shown.map((x) => [x.teacher, x.lessons])), labels: pageLabels(names), keys: withToday(names, s, m) };
+    const olympiadPages = todaySlide?.olympiadPages(m) || [];
+    if (view?.iso !== iso || olympiadPage >= olympiadPages.length) {
+      olympiadPage = 0;
+      olympiadsShown = false;
+    }
+    view = { m, s, iso, cols, names, olympiadPages, gridPages: Math.ceil(names.length / ROWS), teachers: new Map(shown.map((x) => [x.teacher, x.lessons])), labels: pageLabels(names), keys: withToday(names, s, m, olympiadPages.length) };
     rotation.setKeys(view.keys);
   }
 
@@ -208,7 +214,7 @@
 
   // Grid pages by surname and one «Сегодня» dot for the slide.
   function renderPager(key, text) {
-    if (onlyToday) return tv.renderPager([], 0, '');
+    if (onlyToday) return tv.renderPager([], 0, text);
     const labels = view.labels.concat(view.keys.some(isToday) && view.gridPages ? ['Сегодня'] : []);
     const index = isToday(key) ? labels.length - 1 : Math.floor(view.names.indexOf(key) / ROWS);
     tv.renderPager(labels.length > 1 ? labels : [], Math.max(0, index), text);
@@ -222,12 +228,20 @@
   }
 
   function showToday(turned, m, s) {
-    const { head, html } = todaySlide.render(m, s, { changeRows });
+    const { olympiadPages, gridPages } = view;
+    // A standalone slide gets a timer for its pages. Between grid rounds, advance on each return.
+    if (olympiadPages.length) {
+      if (turned && olympiadsShown) olympiadPage = (olympiadPage + 1) % olympiadPages.length;
+      olympiadsShown = true;
+    }
+    const { head, html } = todaySlide.render(m, s, { olympiads: olympiadPages[olympiadPage], olympiadPage, olympiadPageCount: olympiadPages.length });
     setTitle(head.kicker, head.title, head.tone);
     board.innerHTML = html;
     const pages = rotation.pages();
     const started = rotation.sync();
-    renderPager(rotation.current()[0], pages > 1 ? 'Дальше сетка учителей через 20 с' : '');
+    const seconds = todaySlide.period / 1000;
+    const next = onlyToday || !gridPages ? 'Следующие мероприятия' : 'Дальше сетка учителей';
+    renderPager(rotation.current()[0], pages > 1 ? `${next} через ${seconds} с` : '');
     if (turned || started || pages <= 1) tv.restartBar(rotation.currentPeriod(), pages > 1);
     tv.fitWhenReady(document.getElementById('stage'));
     todaySlide.afterRender(board);

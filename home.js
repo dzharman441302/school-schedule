@@ -202,6 +202,36 @@
     el.hidden = !text;
   }
 
+  // The same calendar, cycle and one-day replacements as on both TVs.
+  const food = $('#food');
+  let mealChoice = null, foodDate = '';
+  function renderFood() {
+    if (!food || !window.MenuCore) return;
+    const days = dayChoices();
+    const key = site.dateKey(today());
+    if (foodDate !== key) { mealChoice = null; foodDate = key; }
+    const index = mealChoice ?? (core.sameDay(days[0].date, today()) && core.nowMinutes() >= 14 * 60 ? 1 : 0);
+    const date = days[index].date;
+    const menu = window.MenuCore.menuFor(date);
+    food.hidden = !menu;
+    if (!menu) return;
+    $$('[data-food-day]').forEach((btn, i) => {
+      btn.textContent = days[i].label;
+      btn.setAttribute('aria-pressed', String(i === index));
+    });
+    const meals = menu.meals.map(meal => {
+      const items = meal.items.map(item => `<li><span aria-hidden="true">${esc(item.emoji)}</span>${esc(item.name)}</li>`).join('');
+      return `<div><h3>${esc(meal.name)}</h3><ul>${items}</ul></div>`;
+    }).join('');
+    const html = `<p class="hd-sub">${esc(core.fmtDay(date))}</p><div class="hd-food__meals">${meals}</div>`;
+    const box = $('[data-food-meals]');
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  function loadFood() {
+    if (food && window.MenuCore) window.MenuCore.loadMenuCycle().then(renderFood);
+  }
+
   /* Changes across the school -------------------------------------- */
 
   function changeWhat(x) {
@@ -253,6 +283,8 @@
   /* Events and loading ---------------------------------------------- */
 
   document.addEventListener('click', (e) => {
+    const foodTab = e.target.closest('[data-food-day]');
+    if (foodTab) { mealChoice = Number(foodTab.dataset.foodDay); renderFood(); return; }
     const pick = e.target.closest('[data-hd-class]');
     if (pick) { choose(pick.dataset.hdClass); return; }
     if (e.target.closest('[data-hd-pick]')) { ui.picking = true; renderClasses(); renderHeroNext(); return; }
@@ -278,6 +310,7 @@
     if (!ui.cls || !classes.includes(ui.cls)) ui.cls = [stored(), ...recent()].find((c) => c && classes.includes(c)) || '';
     renderClock();
     renderAll();
+    loadFood();
   }
 
   renderClock();
@@ -285,6 +318,6 @@
   site.onSheetsUpdated?.((names) => { if ([SHEET_SCHEDULE, SHEET_CHANGES, 'Звонки', 'Звонки_даты', 'Календарь'].some((n) => names.has(n))) load(); });
   setInterval(renderClock, 20000);
   setInterval(() => { if (loaded) renderDay(); }, 30000); // the progress of the lesson on now
-  setInterval(() => { if (loaded) { renderChangesTile(); renderHeroNext(); } }, 60000);
+  setInterval(() => { if (loaded) { renderChangesTile(); renderHeroNext(); } loadFood(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
 })();

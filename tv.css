@@ -232,26 +232,29 @@ s.pb-subj{color:var(--muted)}
 
 /* Меню: главная карточка, белая, без рамок внутри */
 .td-menu{--td-accent:var(--td-coral);gap:10px;padding:20px 26px}
-.td-title{margin:0;font-family:var(--display);font-size:46px;font-weight:800;line-height:1.02;letter-spacing:-.01em}
+.td-title{margin:0;font-family:var(--display);font-size:46px;font-weight:800;line-height:1.12;letter-spacing:-.01em}
 .td-menu>.td-head{display:none}
 .td-menu .td-title{display:flex;align-items:center;gap:16px}
 .td-menu .td-title::before{content:"";flex-shrink:0;width:14px;height:44px;border-radius:7px;background:var(--td-coral)}
 .td-phrase{margin:-2px 0 0 30px;font-size:24px;font-weight:600;font-style:italic;color:var(--ink-2);white-space:nowrap;overflow:hidden}
 .td-phrase::before{content:"«"}.td-phrase::after{content:"»"}
 .td-dishes{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly;margin:0;padding:0;list-style:none}
-.td-dish{min-width:0;display:flex;align-items:center;gap:18px;padding:5px 0;border-bottom:2px solid #EEF1F6}
+.td-dish{min-width:0;display:flex;align-items:center;gap:18px;padding:1px 0;border-bottom:2px solid #EEF1F6}
 .td-dish:last-child{border-bottom:0}
 .td-dish__icon{flex-shrink:0;display:grid;place-items:center;width:54px;height:54px;border-radius:16px;background:var(--td-coral-50);color:var(--td-coral)}
 .td-dish__icon svg{width:32px;height:32px}
-.td-dish b{min-width:0;font-size:44px;font-weight:800;line-height:1.22;white-space:nowrap;overflow:hidden}
+.td-dish b{min-width:0;font-size:40px;font-weight:800;line-height:1.13;white-space:nowrap;overflow:hidden}
 .td-menu__more{margin:0;padding-top:10px;border-top:2px solid #EEF1F6;font-size:22px;font-weight:600;line-height:1.25;color:var(--ink-2);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .td-menu__cols{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:24px}
 .td-menu__col{min-width:0;min-height:0;display:flex;flex-direction:column;gap:4px}
 .td-menu__meal{margin:0;font-size:21px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--td-coral)}
-.td-dishes--one .td-dish{gap:12px;padding:3px 0}
-.td-dishes--one .td-dish__icon{width:42px;height:42px;border-radius:12px}
+.td-dishes--list{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
+.td-dishes--list .td-dish__icon{max-height:100%}
+.td-menu--dense .td-dish b{font-size:34px}
+.td-dishes--one .td-dish{gap:10px}
+.td-dishes--one .td-dish__icon{width:38px;height:38px;border-radius:12px}
 .td-dishes--one .td-dish__icon svg{width:26px;height:26px}
-.td-dishes--one .td-dish b{font-size:27px;line-height:1.1;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.td-dishes--one .td-dish b{font-size:25px;line-height:1.12;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .td-menu--rest{align-items:center;justify-content:center;text-align:center;gap:16px;background:var(--td-coral-50)}
 .td-menu--rest .td-title{font-size:72px}
 .td-menu--rest .td-title::before{display:none}
@@ -264,6 +267,8 @@ s.pb-subj{color:var(--muted)}
 .td-weather__now{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .td-weather__icon{flex-shrink:0;color:var(--td-sky)}
 .td-weather__icon svg{width:78px;height:78px;stroke-width:1.8}
+.td-side .td-weather{gap:4px;padding-block:12px}
+.td-weather .td-num{font-size:76px}
 .td-holidays{--td-accent:var(--td-violet);background:var(--td-violet-50)}
 .td-holidays .td-num{font-size:104px}
 
@@ -300,7 +305,25 @@ s.pb-subj{color:var(--muted)}
 
 /* Ближайшие олимпиады (учительская): даты и сроки читаются издалека. */
 .td-olympiads{flex:0 0 168px;padding:12px 22px;--td-accent:var(--brand)}
-.td-olympiads__list{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--olympiads,3),minmax(0,1fr));gap:14px;margin:0;padding:0;list-style:none}
+.td--olympiads-two-rows .td-olympiads{flex-basis:244px}
+.td--olympiads-two-rows .td-menu{gap:8px;padding:16px 24px}
+.td--olympiads-two-rows .td-dishes--list .td-dish{gap:12px}
+.td--olympiads-two-rows .td-dishes--list .td-dish__icon{width:38px;height:38px;max-height:100%;border-radius:12px}
+.td--olympiads-two-rows .td-dishes--list .td-dish__icon svg{width:24px;height:24px}
+.td--olympiads-two-rows .td-dishes--list .td-dish b{font-size:32px;line-height:1.1}
+.td--olympiads-two-rows .td-menu__more{padding-top:6px;font-size:20px}
+/* Две строки мероприятий и бегущая строка оставляют меню около 400 px. */
+.td--olympiads-two-rows .td-menu--next .td-phrase,.td--olympiads-two-rows .td-menu--dense .td-phrase{display:none}
+.td--olympiads-two-rows .td-dishes--one .td-dish__icon{width:32px;height:32px}
+.td--olympiads-two-rows .td-dishes--one .td-dish b{font-size:23px}
+.td--olympiads-two-rows .td-side .td-card{padding:10px 18px;gap:4px}
+.td--olympiads-two-rows .td-side .td-head__icon{width:32px;height:32px}
+.td--olympiads-two-rows .td-num{font-size:64px}
+.td--olympiads-two-rows .td-weather__icon svg{width:56px;height:56px}
+.td--olympiads-two-rows .td-weather .td-text{font-size:20px}
+.td--olympiads-two-rows .td-chip{padding:3px 12px;font-size:18px}
+.td--olympiads-two-rows .td-duty__row b{font-size:32px}
+.td-olympiads__list{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--olympiads-cols,3),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:10px 14px;margin:0;padding:0;list-style:none}
 .td-olympiads__item{min-width:0;display:flex;align-items:center;gap:14px;padding:7px 12px;border-radius:14px;background:var(--head);overflow:hidden}
 .td-olympiads__date{flex:0 0 120px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:10px;background:var(--brand);color:#fff;padding:6px 8px;white-space:nowrap}
 .td-olympiads__date b{max-width:100%;overflow:hidden;font-family:var(--display);font-variant-numeric:tabular-nums;font-size:28px;font-weight:800;line-height:1.1}
@@ -308,6 +331,9 @@ s.pb-subj{color:var(--muted)}
 .td-olympiads__info{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .td-olympiads__info strong{font-size:26px;font-weight:800;line-height:1.1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .td-olympiads__info span{font-size:20px;font-weight:700;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.td--olympiads-two-rows .td-olympiads__info{gap:1px}
+.td--olympiads-two-rows .td-olympiads__info strong{font-size:22px;line-height:1.15}
+.td--olympiads-two-rows .td-olympiads__info span{font-size:18px;line-height:1.15}
 .td-olympiads__empty{flex:1;display:flex;align-items:center;font-size:29px;font-weight:800;color:var(--ink-2)}
 
 /* Бегущая строка: фирменный синий, ярлык «Объявления» на месте */

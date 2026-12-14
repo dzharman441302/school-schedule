@@ -10,6 +10,8 @@ on:
       - 'tv-today.js'
       - 'today-core.js'
       - 'menu-core.js'
+      - 'data/menu-cycle.json'
+      - 'tests/menu-core.js'
       - 'qr.js'
       - 'achievements-public.js'
       - 'perf.js'
@@ -44,6 +46,8 @@ jobs:
           node --check tv-today.js
           node --check lateness-core.js
           node --check subject-names.js
+      - name: Canteen cycle, holidays and daily replacements
+        run: node tests/menu-core.js
       - name: Staff room grid, alphabetical pages and refresh-safe rotation
         run: node tests/tv-rotation.js
       - name: Student parallel board, changes, lost connection and the punctuality slide
@@ -73,4 +77,3 @@ jobs:
           }
           console.log('Subject names, shared stage and TV script order verified');
           JS
-

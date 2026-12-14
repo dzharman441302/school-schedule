@@ -147,6 +147,15 @@
 .hd-chat__buttons{display:flex;gap:6px}
 .hd-chat__buttons span{padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.14);font-size:13px}
 
+/* Canteen */
+.hd-food .hd-tabs{max-width:100%;flex-wrap:wrap}
+.hd-food__meals{display:grid;gap:14px;margin-top:12px}
+@media (min-width:520px){.hd-food__meals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hd-food__meals h3{margin:0 0 6px;font-size:17px}
+.hd-food__meals ul{list-style:none;padding:0;margin:0;font-size:15px;line-height:1.35}
+.hd-food__meals li{display:flex;gap:8px;padding:4px 0;overflow-wrap:anywhere}
+.hd-food .hd-link{margin-top:auto;font-size:14px}
+
 /* Bells, notices, school */
 .hd-bells__list{display:grid;gap:4px 24px}
 @media (min-width:520px){.hd-bells__list{grid-template-columns:repeat(2,minmax(0,1fr))}}

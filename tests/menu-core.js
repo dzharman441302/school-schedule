@@ -16,16 +16,23 @@ async function menu(extra = {}) {
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
-test('days of the cycle go by school days only: 09.11 → 1, 20.11 → 10, 23.11 → 1 again', async () => {
+test('December canteen files repeat after ten school days, including the two days before winter break', async () => {
   const m = await menu();
-  const days = ['2026-11-09', '2026-11-10', '2026-11-13', '2026-11-16', '2026-11-18', '2026-11-20', '2026-11-23', '2026-11-24'].map((d) => m.cycleDayFor(d));
-  assert.deepEqual(days, [1, 2, 5, 6, 8, 10, 1, 2]);
-  const today = plain(m.menuFor('2026-11-18'));
-  assert.equal(today.cycleDay, 8);
+  const dates = ['01','02','03','04','07','08','09','10','11','14','15','16','17','18','21','22','23','24','25','28','29','30'];
+  const menus = dates.map((d) => plain(m.menuFor('2026-12-' + d)));
+  assert.deepEqual(menus.map((d) => d.cycleDay), [7,8,9,10,1,2,3,4,5,6,7,8,9,10,1,2,3,4,5,6,7,8]);
+  assert.deepEqual(menus.slice(0, 10).map((d) => d.meals[0].items[0].name), [
+    'Омлет натуральный', 'Творожная запеканка с ягодно-фруктовым соусом', 'Макароны с сыром',
+    'Молочная каша «Дружба»', 'Оладьи с ягодно-фруктовым соусом', 'Макароны с сыром',
+    'Рисовая каша на молоке', 'Творожная запеканка со сгущёнкой', 'Макароны с сыром', 'Блинчики со сгущёнкой'
+  ]);
+  assert.deepEqual(menus.slice(0, 10).map((d) => d.meals[1].items.length), [6,5,5,6,5,6,4,6,6,4]);
+  menus.slice(10).forEach((d, i) => assert.deepEqual(d.meals, menus[i].meals));
+  const today = menus[9];
   assert.deepEqual(today.meals.map((x) => x.name), ['Завтрак', 'Обед']);
-  assert.equal(today.meals[0].items[0].name, 'Жаркое по-домашнему с птицей', 'the menu of the canteen file of 18.11');
-  assert.equal(today.meals[0].items[0].emoji, '🍗');
-  assert.equal(today.meals[1].items.length, 5);
+  assert.equal(today.meals[0].items[0].emoji, '🥞');
+  assert.equal(today.meals[0].items[0].weight, 200);
+  assert.equal(today.meals[1].items[2].name, 'Плов со свининой');
 });
 
 test('weekends and holidays have no menu; the holidays do not move the cycle', async () => {
@@ -50,18 +57,26 @@ test('«menuCycleStart» in the settings moves the cycle', async () => {
 
 test('replacements of «Меню_замены»: replace, remove, add — only on that date', async () => {
   const m = await menu({ 'Меню_замены': [['Дата', 'Приём пищи', 'Было', 'Стало'],
-    ['18.11.2026', 'Обед', 'Мясо тушёное', 'Тефтели из птицы'],
-    ['18.11.2026', 'завтрак', 'Фрукты', ''],
-    ['18.11.2026', 'Завтрак', '', 'Булочка с маком'],
-    ['18.11.2026', 'Обед', 'Пицца', 'Бургер']] });
-  const day = plain(m.menuFor('2026-11-18'));
+    ['14.12.2026', 'Обед', 'Плов из мяса свинины', 'Тефтели из птицы'],
+    ['14.12.2026', 'завтрак', 'Фрукты по сезону', ''],
+    ['14.12.2026', 'Завтрак', '', 'Булочка с маком'],
+    ['14.12.2026', 'Обед', 'Пицца', 'Бургер']] });
+  const day = plain(m.menuFor('2026-12-14'));
   const lunch = day.meals[1].items, breakfast = day.meals[0].items;
   assert.equal(lunch[2].name, 'Тефтели из птицы');
   assert.equal(lunch[2].icon, 'meat', 'the icon of the replaced dish stays');
   assert.equal(lunch[2].replaced, true);
-  assert.deepEqual(breakfast.map((x) => x.name), ['Жаркое по-домашнему с птицей', 'Кофейный напиток', 'Булочка с маком']);
-  assert.equal(lunch.length, 5, 'a replacement of a dish that is not there changes nothing');
-  assert.equal(plain(m.menuFor('2026-12-02')).meals[1].items.some((x) => x.replaced), false, 'another day with the same cycle day is untouched');
+  assert.deepEqual(breakfast.map((x) => x.name), ['Блинчики со сгущёнкой', 'Чай с лимоном', 'Творог с кальцием и витамином D₃', 'Булочка с маком']);
+  assert.equal(lunch.length, 4, 'a replacement of a dish that is not there changes nothing');
+  assert.equal(plain(m.menuFor('2026-12-28')).meals[1].items.some((x) => x.replaced), false, 'another day with the same cycle day is untouched');
+});
+
+test('a TV with a fresh November cache picks up the new menu on reload', async () => {
+  const epoch = '2026-12-14T05:00:00Z';
+  const old = { at: Date.parse(epoch), cycle: { cycleLength: 10, cycleStart: '2026-11-09', days: [{ day: 6, meals: [] }] } };
+  const h = await startScreen(null, { sheets: { 'Календарь': CALENDAR }, epoch, stored: { 'school20:menuCycle': JSON.stringify(old) } });
+  await h.menu.loadMenuCycle();
+  assert.equal(h.menu.menuFor('2026-12-14').meals[0]?.items[0]?.name, 'Блинчики со сгущёнкой');
 });
 
 test('without the cycle file there is no menu, and nothing breaks', async () => {

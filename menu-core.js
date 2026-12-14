@@ -12,10 +12,11 @@
   const config = window.SCHOOL_CONFIG || {};
   if (!site) return;
 
-  const FILE = 'data/menu-cycle.json?v=1';
+  const VERSION = '202612';
+  const FILE = `data/menu-cycle.json?v=${VERSION}`;
   const SETTINGS = config.googleSheets?.sheets?.siteSettings || 'Настройки_сайта';
   const REPLACEMENTS = config.googleSheets?.sheets?.menuReplacements || 'Меню_замены';
-  const CACHE_KEY = 'school20:menuCycle';
+  const CACHE_KEY = `school20:menuCycle:${VERSION}`;
   const CACHE_MS = 6 * 60 * 60 * 1000;
   const DAY = 86400000;
   const state = { cycle: null, start: '', replacements: [], loaded: 0 };

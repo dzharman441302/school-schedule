@@ -15,7 +15,7 @@
   <link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css?v=26">
   <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="home.css?v=23">
+  <link rel="stylesheet" href="home.css?v=24">
 </head>
 <body>
 <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -105,6 +105,18 @@
         <div class="hd-bells__list" data-hd-bells></div>
       </section>
 
+      <section class="hd-card hd-food hd-wide" id="food" aria-labelledby="hd-food-title" hidden>
+        <div class="hd-head">
+          <h2 class="hd-title" id="hd-food-title">Меню столовой</h2>
+          <div class="hd-tabs" role="group" aria-label="День питания">
+            <button type="button" class="hd-tab" data-food-day="0"></button>
+            <button type="button" class="hd-tab" data-food-day="1"></button>
+          </div>
+        </div>
+        <div data-food-meals aria-live="polite"></div>
+        <a class="hd-link" href="https://school.tver.ru/school/20/food" target="_blank" rel="noopener noreferrer">Меню на сайте школы ↗</a>
+      </section>
+
       <section class="hd-card hd-congrats" data-congrats hidden aria-labelledby="hd-congrats-title">
         <div class="hd-head"><h2 class="hd-title" id="hd-congrats-title">Поздравляем!</h2><a class="hd-sub" href="achievements.html">Все достижения →</a></div>
         <ul class="congrats" data-congrats-list></ul>
@@ -148,6 +160,7 @@
 <script src="schedule-core.js?v=22"></script>
 <script src="site-shell.js?v=22"></script>
 <script src="achievements-public.js?v=1"></script>
-<script src="home.js?v=24"></script>
+<script src="menu-core.js?v=3"></script>
+<script src="home.js?v=25"></script>
 </body>
 </html>

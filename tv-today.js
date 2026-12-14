@@ -5,7 +5,7 @@
 //  • шапка: часы и дата слева, урок/перемена с полосой по центру, праздник дня справа;
 //  • средний ряд: меню (коралловый, ~60 %) и колонка карточек: погода, до каникул,
 //    дежурство + пунктуальный класс, «Сегодня в школе»;
-//  • полоса «Задача дня» с QR на task.html (ученики) или «Ближайшие олимпиады» (учительская,
+//  • полоса «Задача дня» с QR на task.html (ученики) или «Ближайшие мероприятия» (учительская,
 //    опубликованные карточки из личного кабинета без данных участников);
 //  • бегущая строка из «Оповещений» с отметкой «На экран» и поздравления «Наших достижений»
 //    (муниципальный уровень и выше за 14 дней, achievements-public.js; имя — только с согласия).
@@ -16,6 +16,7 @@
   if (!site || !core || !today) return;
   const esc = site.escapeHtml;
   const SLIDE_MS = (Number(config.today?.slideSeconds) || 20) * 1000;
+  const OLYMPIADS_PER_PAGE = 6;
   const SIDE_ORDER = ['weather', 'holidays', 'duty', 'events'];
   const ACC = ['воскресенье', 'понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу'];
   const dateOf = (iso) => new Date(`${iso}T12:00:00Z`);
@@ -49,11 +50,12 @@
         safe(today.loadDays(), {}),
         safe(today.loadPhrases(), null),
         safe(menu ? menu.loadMenuCycle({ force: false }) : null, null),
-        safe(audience === 'teachers' && config.achievementsApi ? loadOlympiads() : null, data.olympiads),
+        safe(audience === 'teachers' && config.achievementsApi ? loadOlympiads() : null, null),
       ]);
       if (audience === 'teachers' && lateCore) data.late = await loadLate().catch(() => data.late);
       if (wins && config.achievementsPublicUrl) data.wins = await safe(wins.load(config.achievementsPublicUrl, { force }), data.wins);
-      Object.assign(data, { holidays: holidays || [], weather: weather || data.weather, duty: duty || [], events: events || [], tasks: task?.tasks || [], results: task?.results || [], ticker: ticker || [], days: days || {}, phrases, menuReady: Boolean(menuState?.cycle), olympiads });
+      data.catalogueStale = olympiads === null && data.olympiads !== null;
+      Object.assign(data, { holidays: holidays || [], weather: weather || data.weather, duty: duty || [], events: events || [], tasks: task?.tasks || [], results: task?.results || [], ticker: ticker || [], days: days || {}, phrases, menuReady: Boolean(menuState?.cycle), olympiads: olympiads ?? data.olympiads });
     }
 
     async function loadOlympiads() {
@@ -117,7 +119,7 @@
       megaphone: svg('<path d="M3.5 10v4a1 1 0 0 0 1 1H7l8 4.5V4.5L7 9H4.5a1 1 0 0 0-1 1Z"/><path d="M18.5 8.5a5 5 0 0 1 0 7"/>'),
       party: svg('<path d="M4 20l4.5-12 7.5 7.5Z"/><path d="M14 4.5c.5 1.5 0 2.5-1 3.5M19.5 10c-1.5-.5-2.5 0-3.5 1"/><path d="M17 3.5h.01M20.5 6.5h.01M19 15h.01" stroke-width="3"/>'),
     };
-    const DISH_ICON = { soup: 'bowl', porridge: 'porridge', grain: 'utensils', meat: 'utensils', sausage: 'utensils', fish: 'utensils', pasta: 'utensils', potato: 'utensils', salad: 'leaf', compote: 'glass', tea: 'cup', cocoa: 'cup', coffee: 'cup', pancake: 'pancakes', casserole: 'cake', egg: 'egg', fruit: 'apple', sweet: 'cookie' };
+    const DISH_ICON = { soup: 'bowl', porridge: 'porridge', grain: 'utensils', meat: 'utensils', sausage: 'utensils', fish: 'utensils', pasta: 'utensils', potato: 'utensils', salad: 'leaf', compote: 'glass', tea: 'cup', cocoa: 'cup', coffee: 'cup', pancake: 'pancakes', casserole: 'cake', egg: 'egg', fruit: 'apple', dairy: 'glass', cheese: 'utensils', sweet: 'cookie' };
     const weatherIcon = (code) => {
       const c = Number(code);
       if ([95, 96, 99].includes(c)) return 'storm';
@@ -155,7 +157,8 @@
       }
       const title = mode.kind === 'lunch' ? 'Сегодня на обед' : 'Сегодня на завтрак';
       const other = mode.kind === 'lunch' ? (breakfast ? `На завтрак было: ${names(breakfast)}` : '') : (lunch ? `А на обед: ${names(lunch)}` : '');
-      return `<section class="td-card td-menu" style="--i:0">${head('utensils', 'Меню столовой')}<h2 class="td-title">${title}</h2>${sub}<ul class="td-dishes td-dishes--list">${featured.items.map(dish).join('')}</ul>${other ? `<p class="td-menu__more" data-fit="20">${esc(other)}</p>` : ''}</section>`;
+      const dense = featured.items.length >= 6 ? ' td-menu--dense' : '';
+      return `<section class="td-card td-menu${dense}" style="--i:0">${head('utensils', 'Меню столовой')}<h2 class="td-title">${title}</h2>${sub}<ul class="td-dishes td-dishes--list">${featured.items.map(dish).join('')}</ul>${other ? `<p class="td-menu__more" data-fit="20">${esc(other)}</p>` : ''}</section>`;
     }
 
     function weatherBlock() {
@@ -206,23 +209,47 @@
       return `<section class="td-card td-task" style="--i:6"><div class="td-task__qr">${window.QrCode.svg(url, { label: 'QR-код: ответить на задачу дня' })}</div><div class="td-task__body">${head('puzzle', 'Задача дня · ответ — по QR-коду')}<p class="td-task__text" data-fit="24">${esc(task.task)}</p></div>${past?.text ? `<p class="td-chip td-chip--sun td-task__past" data-fit="18">${esc(past.text)}</p>` : ''}</section>`;
     }
 
-    // Учительская: ближайшие три события, срок подачи заявок — отдельно от даты проведения.
-    function olympiadsBlock(m) {
-      if (audience !== 'teachers' || !Array.isArray(data.olympiads)) return '';
+    const olympiadDate = (c) => c.event_date || c.deadline;
+    const registrationOpen = (c, iso) => c.status === 'published' && c.deadline >= iso;
+
+    // В расписании только 5–11, в каталоге дополнительно 1–4 с литерами А–Г.
+    const catalogueClasses = [...new Set([...(config.classes || []),
+      ...[1, 2, 3, 4].flatMap(n => [...'АБВГ'].map(letter => n + letter))])];
+    function classLabel(classes = []) {
+      const full = classes.join(', ');
+      if (classes.length <= 4) return full;
+      const grade = cls => Number(cls.match(/^\d+/)?.[0]);
+      const grades = classes.map(grade);
+      const first = Math.min(...grades), last = Math.max(...grades);
+      const eligible = catalogueClasses.filter(cls => grade(cls) >= first && grade(cls) <= last);
+      if (first === last || eligible.length !== classes.length || !eligible.every(cls => classes.includes(cls))) return full;
+      return `${first}–${last} классы`;
+    }
+
+    function olympiadPages(m) {
+      if (audience !== 'teachers' || !Array.isArray(data.olympiads)) return [];
       const iso = isoOf(m.date);
-      const open = (c) => c.status === 'published' && c.deadline >= iso;
-      const day = (c) => c.event_date || c.deadline;
-      const shortDate = (date) => `${date.slice(8, 10)}.${date.slice(5, 7)}${date.slice(0, 4) === iso.slice(0, 4) ? '' : `.${date.slice(2, 4)}`}`;
       // Повторный отбор по дате экрана нужен и при потере связи, и в момент смены суток.
-      const list = data.olympiads.filter((c) => c && c.name && ['published', 'closed'].includes(c.status) && (c.event_date ? c.event_date >= iso : open(c)))
-        .sort((a, b) => day(a).localeCompare(day(b)) || a.name.localeCompare(b.name, 'ru')).slice(0, 3);
+      const list = data.olympiads.filter((c) => c && c.name && ['published', 'closed'].includes(c.status) && (c.event_date ? c.event_date >= iso : registrationOpen(c, iso)))
+        .sort((a, b) => olympiadDate(a).localeCompare(olympiadDate(b)) || a.name.localeCompare(b.name, 'ru'));
+      const pages = [];
+      for (let i = 0; i < Math.max(1, list.length); i += OLYMPIADS_PER_PAGE) pages.push(list.slice(i, i + OLYMPIADS_PER_PAGE));
+      return pages;
+    }
+
+    function olympiadsBlock(m, list, page, pages) {
+      if (audience !== 'teachers' || !list) return '';
+      const iso = isoOf(m.date);
+      const shortDate = (date) => `${date.slice(8, 10)}.${date.slice(5, 7)}${date.slice(0, 4) === iso.slice(0, 4) ? '' : `.${date.slice(2, 4)}`}`;
       const items = list.map((c) => {
         const title = c.subject && !c.name.toLowerCase().includes(c.subject.toLowerCase()) ? `${c.name} · ${c.subject}` : c.name;
-        const classes = c.audience === 'staff' ? 'Для педагогов' : (c.classes || []).join(', ');
-        const details = c.event_date ? (open(c) ? `Заявки до ${shortDate(c.deadline)}` : 'Приём завершён') : 'Дата уточняется';
-        return `<li class="td-olympiads__item"><div class="td-olympiads__date"><b data-fit="18">${esc(shortDate(day(c)))}</b><small>${c.event_date ? 'Проведение' : 'Приём до'}</small></div><div class="td-olympiads__info"><strong data-fit="20">${esc(title)}</strong><span data-fit="18">${esc([details, classes].filter(Boolean).join(' · '))}</span></div></li>`;
+        const classes = c.audience === 'staff' ? 'Для педагогов' : classLabel(c.classes || []);
+        const details = c.event_date ? (registrationOpen(c, iso) ? `Заявки до ${shortDate(c.deadline)}` : 'Приём завершён') : 'Дата уточняется';
+        return `<li class="td-olympiads__item"><div class="td-olympiads__date"><b data-fit="18">${esc(shortDate(olympiadDate(c)))}</b><small>${c.event_date ? 'Проведение' : 'Приём до'}</small></div><div class="td-olympiads__info"><strong data-fit="20">${esc(title)}</strong><span data-fit="18">${esc([details, classes].filter(Boolean).join(' · '))}</span></div></li>`;
       }).join('');
-      return `<section class="td-card td-olympiads" style="--i:6">${head('trophy', 'Ближайшие олимпиады')}${list.length ? `<ul class="td-olympiads__list" style="--olympiads:${list.length}">${items}</ul>` : '<p class="td-olympiads__empty">Предстоящих олимпиад пока нет</p>'}</section>`;
+      const heading = ['Ближайшие мероприятия', pages > 1 && `${page + 1} из ${pages}`, data.catalogueStale && 'Не удалось обновить список'].filter(Boolean).join(' · ');
+      const columns = Math.min(list.length, 3);
+      return `<section class="td-card td-olympiads" style="--i:6">${head('trophy', heading)}${list.length ? `<ul class="td-olympiads__list" style="--olympiads-cols:${columns}">${items}</ul>` : '<p class="td-olympiads__empty">Предстоящих мероприятий пока нет</p>'}</section>`;
     }
 
     function tickerBlock(m) {
@@ -249,7 +276,8 @@
       const menuHtml = menuBlock(m);
       const sideHtml = side.map((html, i) => html.replace('<section class="td-card', `<section style="--i:${i + 1}" class="td-card${side.length % 2 && i === side.length - 1 ? ' td-wide' : ''}`)).join('');
       const middle = menuHtml || sideHtml ? `<div class="td-middle${menuHtml ? '' : ' td-middle--nomenu'}${sideHtml ? '' : ' td-middle--noside'}">${menuHtml}${sideHtml ? `<div class="td-side td-side--${side.length}">${sideHtml}</div>` : ''}</div>` : '';
-      return { head: headTile(m), html: `<section class="td" data-slide="today" data-audience="${audience}">${middle}${taskBlock(m)}${olympiadsBlock(m)}${tickerBlock(m)}</section>` };
+      const twoRows = extra.olympiads?.length > 3;
+      return { head: headTile(m), html: `<section class="td${twoRows ? ' td--olympiads-two-rows' : ''}" data-slide="today" data-audience="${audience}">${middle}${taskBlock(m)}${olympiadsBlock(m, extra.olympiads, extra.olympiadPage, extra.olympiadPageCount)}${tickerBlock(m)}</section>` };
     }
 
     // Anything at all to show (a screen without data shows its usual board instead).
@@ -271,7 +299,7 @@
       track.style.setProperty('--td-ticker-s', `${Math.max(12, Math.round(width / 110))}s`);
     }
 
-    return { load, render, available, afterRender, period: SLIDE_MS, data };
+    return { load, render, available, afterRender, olympiadPages, period: SLIDE_MS, data };
   }
 
   window.TvToday = Object.freeze({ create, SLIDE_MS, taskUrl });

@@ -231,8 +231,9 @@ test('the teachers’ variant: upcoming olympiads instead of the task and change
   };
   const noon = await staffToday(names(6), '11:30', { search: '?slide=today', changes, extra: { 'События_сайт': events, 'Задача_дня': task }, fetchMore });
   const board = noon.board();
-  assert.match(board, /Ближайшие олимпиады[\s\S]*18\.11[\s\S]*Приём до[\s\S]*Информатика[\s\S]*Дата уточняется[\s\S]*19\.11[\s\S]*Математика &lt;и логика&gt;[\s\S]*Заявки до 18\.11 · 8А, 8Б[\s\S]*20\.11[\s\S]*Физика[\s\S]*Приём завершён/);
-  assert.doesNotMatch(board, /Дальняя|Прошедшая|Черновик|Сегодня по расписанию|Сегодня изменений нет|td-sched/);
+  assert.match(board, /Ближайшие мероприятия[\s\S]*18\.11[\s\S]*Приём до[\s\S]*Информатика[\s\S]*Дата уточняется[\s\S]*19\.11[\s\S]*Математика &lt;и логика&gt;[\s\S]*Заявки до 18\.11 · 8А, 8Б[\s\S]*20\.11[\s\S]*Физика[\s\S]*Приём завершён/);
+  assert.match(board, /Дальняя/);
+  assert.doesNotMatch(board, /Прошедшая|Черновик|Сегодня по расписанию|Сегодня изменений нет|td-sched/);
   assert.doesNotMatch(board, /td-task|Задача для учеников/, 'no task strip for teachers');
   assert.match(board, /Педсовет[\s\S]*Концерт/, 'teachers see teacher-only events');
   assert.match(board, /1 смена[\s\S]*6К, 4Б[\s\S]*администратор: Дятлов В\. С\.[\s\S]*2 смена[\s\S]*8Г, 3Г[\s\S]*администратор: Фатьянова Е\. А\./, 'Wednesday duty administrators of config.js');
@@ -240,17 +241,79 @@ test('the teachers’ variant: upcoming olympiads instead of the task and change
   fail = true;
   await noon.advance(60000);
   assert.match(noon.board(), /Математика &lt;и логика&gt;/, 'last successful feed survives a network error');
+  assert.match(noon.board(), /Не удалось обновить список/, 'cached events are visibly marked when only the catalogue fails');
   fail = false;
   olympiads = [olympiad('Новая олимпиада', '2026-11-18')];
   await noon.advance(60000);
   assert.match(noon.board(), /Новая олимпиада/);
+  assert.doesNotMatch(noon.board(), /Не удалось обновить список/);
   assert.doesNotMatch(noon.board(), /Математика &lt;и логика&gt;/);
   assert.ok(calls >= 3, 'refreshes with the TV every minute');
   olympiads = [];
   await noon.advance(60000);
-  assert.match(noon.board(), /Предстоящих олимпиад пока нет/);
+  assert.match(noon.board(), /Предстоящих мероприятий пока нет/);
   const offline = await staffToday(names(6), '15:30', { search: '?slide=today', changes });
   assert.doesNotMatch(offline.board(), /td-olympiads|Сегодня по расписанию|На завтра уже опубликовано/, 'a failed initial fetch is not an empty catalogue');
+});
+
+test('staff TV updates from three events to several pages and back without reloading the screen', async () => {
+  const first = [1, 2, 3].map(n => ({ name: 'Математикус ' + n, event_date: '2027-01-30', status: 'published' }));
+  let olympiads = first;
+  const fetchMore = url => url.endsWith('/public/upcoming-olympiads') ? { ok: true, json: async () => ({ olympiads }) } : null;
+  const h = await staffToday([], '11:30', { date: '2026-12-14', fetchMore });
+  assert.match(h.board(), /Плов со свининой/);
+  assert.match(h.board(), /Математикус 3/);
+  olympiads = first.concat(['Конкурс рисунка', 'Эстафета', 'Конференция', 'Проект'].map(name =>
+    ({ name, event_date: '2026-12-21', deadline: '2026-12-18', status: 'published' })));
+  await h.advance(60000);
+  assert.match(h.board(), /Ближайшие мероприятия · 1 из 2[\s\S]*Конкурс рисунка/);
+  await h.advance(20000);
+  assert.match(h.board(), /Ближайшие мероприятия · 2 из 2[\s\S]*Математикус 3/);
+  olympiads = [{ name: 'Педагогический конкурс', audience: 'staff', deadline: '2026-12-20', status: 'published' }];
+  await h.advance(40000);
+  assert.match(h.board(), /Педагогический конкурс[\s\S]*Для педагогов/);
+  assert.doesNotMatch(h.board(), /Математикус|из 2/);
+  assert.equal(h.pageTimers(20000), 0);
+});
+
+test('TV fits long class lists into a grade range only for complete parallel classes', async () => {
+  const classes = ['8А', '8Б', '8В', '8Г', '9А', '9Б', '9В', '9Г', '10А', '11А'];
+  const olympiads = [classes, classes.slice(1, 6), ['2А','2Б','2В','2Г','3А','3Б','3В','3Г']].map((group, i) =>
+    ({ name: 'Проект ' + i, status: 'published', event_date: '2027-01-16', deadline: '2027-01-10', classes: group }));
+  const fetchMore = url => url.endsWith('/public/upcoming-olympiads') ? { ok: true, json: async () => ({ olympiads }) } : null;
+  const h = await staffToday([], '11:30', { date: '2026-12-14', fetchMore });
+  assert.match(h.board(), /Заявки до 10.01.27 · 8–11 классы/);
+  assert.match(h.board(), /8Б, 8В, 8Г, 9А, 9Б/);
+  assert.match(h.board(), /2–3 классы/);
+});
+
+test('olympiads rotate six at a time in date order, including on a standalone Today slide', async () => {
+  const olympiads = Array.from({ length: 13 }, (_, i) => ({
+    name: `Олимпиада ${i + 1}`, event_date: `2026-12-${String(i + 1).padStart(2, '0')}`, status: 'published'
+  })).reverse();
+  const fetchMore = (url) => url.endsWith('/public/upcoming-olympiads') ? { ok: true, json: async () => ({ olympiads }) } : null;
+  const visible = (h) => [...h.board().matchAll(/<strong[^>]*>Олимпиада (\d+)<\/strong>/g)].map((m) => Number(m[1]));
+  const first = [1, 2, 3, 4, 5, 6], second = [7, 8, 9, 10, 11, 12];
+
+  const standalone = await staffToday(names(6), '10:00', { search: '?slide=today', fetchMore });
+  assert.deepEqual(visible(standalone), first);
+  await standalone.advance(19999);
+  assert.deepEqual(visible(standalone), first);
+  await standalone.advance(1);
+  assert.deepEqual(visible(standalone), second);
+  await standalone.advance(20000);
+  assert.deepEqual(visible(standalone), [13]);
+  await standalone.advance(20000);
+  assert.deepEqual(visible(standalone), first, 'the minute refresh keeps the rotation in sync');
+
+  const regular = await staffToday(names(25), '10:00', { fetchMore });
+  assert.equal(regular.seen(), 'Учитель 01');
+  await regular.advance(60000);
+  assert.deepEqual(visible(regular), first);
+  await regular.advance(20000);
+  assert.equal(regular.seen(), 'Учитель 01');
+  await regular.advance(60000);
+  assert.deepEqual(visible(regular), second);
 });
 
 test('duty administrators by weekday and shift; the changes summary', async () => {

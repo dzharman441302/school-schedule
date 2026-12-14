@@ -51,14 +51,15 @@ test('the joke line: by the main dish and weekday, never the same two school day
 });
 
 test('the menu card follows the time: 07:50 breakfast, 11:30 lunch, 15:00 tomorrow', async () => {
-  const morning = await tvAt('07:50', { search: '?slide=today' });
-  assert.match(morning.board(), /Сегодня на завтрак[\s\S]*Жаркое по-домашнему с птицей[\s\S]*А на обед: Салат витаминный/);
-  const noon = await tvAt('11:30', { search: '?slide=today' });
-  assert.match(noon.board(), /Сегодня на обед[\s\S]*td-dishes--list[\s\S]*Мясо тушёное[\s\S]*На завтрак было: Жаркое/);
-  const after = await tvAt('15:00', { search: '?slide=today' });
-  assert.match(after.board(), /Завтра в меню[\s\S]*Завтрак[\s\S]*Запеканка творожная[\s\S]*Обед[\s\S]*Плов с птицей/, 'Thursday is cycle day 9');
+  const preview = { search: '?slide=today', date: '2026-12-14' };
+  const morning = await tvAt('07:50', preview);
+  assert.match(morning.board(), /Сегодня на завтрак[\s\S]*Блинчики со сгущёнкой[\s\S]*А на обед: Свежий или солёный огурец/);
+  const noon = await tvAt('11:30', preview);
+  assert.match(noon.board(), /Сегодня на обед[\s\S]*td-dishes--list[\s\S]*Плов со свининой[\s\S]*На завтрак было: Блинчики/);
+  const after = await tvAt('15:00', preview);
+  assert.match(after.board(), /Завтра в меню[\s\S]*Завтрак[\s\S]*Омлет натуральный[\s\S]*Обед[\s\S]*Тефтели из птицы[\s\S]*Печенье/);
   assert.doesNotMatch(after.board(), /ккал|kcal| г</, 'no grams or calories on the screen');
-  const friday = await tvAt('15:00', { search: '?slide=today', date: '2026-11-20' });
+  const friday = await tvAt('15:00', { search: '?slide=today', date: '2026-12-11' });
   assert.match(friday.board(), /В понедельник в меню[\s\S]*Блинчики/);
   const holidays = await tvAt('11:00', { search: '?slide=today', date: '2027-01-05' });
   assert.match(holidays.board(), /Приятного отдыха!/);
@@ -89,7 +90,7 @@ test('the student TV does not load or show the teacher olympiad strip', async ()
     return { ok: true, json: async () => ({ olympiads: [{ name: 'Олимпиада', status: 'published', event_date: '2026-11-19' }] }) };
   } });
   assert.equal(calls, 0);
-  assert.doesNotMatch(h.board(), /td-olympiads|Ближайшие олимпиады/);
+  assert.doesNotMatch(h.board(), /td-olympiads|Ближайшие мероприятия/);
 });
 
 test('rotation in a lesson: «Сегодня» after every parallel, 20 s; boards stay 15 s', async () => {
