@@ -15,6 +15,7 @@
   <link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css?v=26">
+  <link rel="stylesheet" href="schedule-changes.css?v=1">
 </head>
 <body>
 <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -76,12 +77,12 @@
 
     <section class="notices" data-notices data-audience="students" hidden aria-label="Объявления школы"></section>
 
-    <div class="tabs" role="tablist" aria-label="Вид расписания">
-      <button class="tab" type="button" role="tab" id="tab-schedule" aria-controls="schedule-panel" data-schedule-view="schedule">Расписание</button>
-      <button class="tab" type="button" role="tab" id="tab-changes" aria-controls="changes-panel" data-schedule-view="changes">Изменения <span class="badge badge--count" data-changes-count hidden></span></button>
-    </div>
+    <nav class="tabs schedule-views" aria-label="Вид расписания">
+      <a class="tab is-active" id="tab-schedule" href="#schedule" aria-current="page">Расписание</a>
+      <a class="tab" id="tab-changes" href="#changes">Изменения <span class="badge badge--count" data-changes-count hidden></span></a>
+    </nav>
 
-    <section class="stack" id="schedule-panel" role="tabpanel" aria-labelledby="tab-schedule" data-schedule-panel="schedule">
+    <section class="stack" id="schedule-panel" aria-labelledby="tab-schedule">
       <div data-schedule-output></div>
 
       <details class="bells" id="bells">
@@ -109,12 +110,25 @@
       </details>
     </section>
 
-    <section class="stack" id="changes-panel" role="tabpanel" aria-labelledby="tab-changes" data-schedule-panel="changes">
-      <div class="section-head">
-        <h2>Актуальное расписание с изменениями</h2>
-        <span class="status-line" data-publish-status hidden></span>
+    <section id="changes-panel" aria-labelledby="changes-heading" hidden>
+      <div class="changes-head">
+        <h1 id="changes-heading" tabindex="-1">Изменения</h1>
+        <label class="changes-picker">
+          <span data-changes-class-label aria-hidden="true">Все классы</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          <select aria-label="Выбрать класс" data-changes-class></select>
+        </label>
       </div>
-      <div data-changes-output></div>
+      <div class="tabs changes-dates" role="group" aria-label="Учебный день" hidden>
+        <button type="button" class="tab" data-changes-day></button>
+        <button type="button" class="tab" data-changes-day></button>
+      </div>
+      <div data-changes-output aria-live="polite"></div>
+      <details class="changes-full" hidden>
+        <summary><span data-changes-full-title></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="student-day-lessons" data-changes-lessons></div>
+      </details>
+      <span class="status-line" data-changes-stamp hidden></span>
     </section>
   </div>
 </main>
@@ -147,6 +161,7 @@ try {
 <script src="subject-names.js?v=19"></script>
 <script src="schedule-core.js?v=22"></script>
 <script src="site-shell.js?v=22"></script>
-<script src="schedule.js?v=22"></script>
+<script src="schedule-changes.js?v=1"></script>
+<script src="schedule.js?v=23"></script>
 </body>
 </html>

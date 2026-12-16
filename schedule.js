@@ -24,31 +24,57 @@
   const changeCountLabel = (n) => `${n} ${core.plural(n, 'изменение', 'изменения', 'изменений')}`;
   const lessonsLabel = (n) => `${n} ${core.plural(n, 'урок', 'урока', 'уроков')}`;
 
-  /* Tabs: основное расписание / изменения ------------------------- */
+  /* The weekly view and the changes view share a class and the same sheet data. */
+  const changes = window.ScheduleChanges;
+  const SHEET_STATUS = config.googleSheets?.sheets?.publicationStatus || 'Статус_публикации';
+  let publicationRows = [];
+  let chosenDate = core.normalizeDateValue(new URLSearchParams(location.search).get('date'));
+  const isChanges = () => location.hash === '#changes';
+
+  function chooseDate(key) {
+    chosenDate = key;
+    const url = new URL(location.href);
+    if (key) url.searchParams.set('date', key);
+    else url.searchParams.delete('date');
+    try { history.replaceState(null, '', url.href); } catch (_) {}
+  }
+
+  function updateNavigation() {
+    const view = isChanges() ? 'Изменения' : 'Расписание';
+    document.title = `${selectedClass ? selectedClass + ' — ' : ''}${view} — МОУ СОШ № 20`;
+    document.querySelectorAll('[data-topnav], [data-nav-key="changes"], [data-nav-key="schedule"]').forEach((a) => {
+      const toChanges = (a.dataset.topnav || a.dataset.navKey) === 'changes';
+      a.href = toChanges ? '#changes' : '#schedule';
+      if (toChanges === isChanges()) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  function activateView() {
+    const show = isChanges();
+    $('#main').classList.toggle('is-changes', show);
+    $('#schedule-panel').hidden = show;
+    $('#changes-panel').hidden = !show;
+    updateNavigation();
+    if (location.hash === '#bells') {
+      const bells = $('#bells');
+      bells.open = true;
+      bells.scrollIntoView({ block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (show) $('#changes-heading').focus({ preventScroll: true });
+    }
+  }
 
   function initViewTabs() {
-    const buttons = [...document.querySelectorAll('[data-schedule-view]')], panels = [...document.querySelectorAll('[data-schedule-panel]')];
-    if (!buttons.length || !panels.length) return;
-    const activate = (view, hash = true) => {
-      buttons.forEach((b) => { const on = b.dataset.scheduleView === view; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
-      panels.forEach((p) => { p.hidden = p.dataset.schedulePanel !== view; });
-      document.querySelectorAll('[data-topnav]').forEach((a) => { const on = a.dataset.topnav === view; if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-      if (hash) { try { history.replaceState(null, '', `${location.pathname}${location.search}${view === 'changes' ? '#changes' : '#schedule'}`); } catch (_) {} window.dispatchEvent(new HashChangeEvent('hashchange')); }
-    };
-    buttons.forEach((b) => b.addEventListener('click', () => activate(b.dataset.scheduleView)));
-    buttons.forEach((b, i) => b.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const next = buttons[(i + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length];
-      next.focus(); activate(next.dataset.scheduleView);
-    }));
-    activate(location.hash === '#changes' ? 'changes' : 'schedule', false);
-    window.addEventListener('hashchange', (e) => {
-      if (location.hash === '#bells') { const b = $('#bells'); if (b) { activate('schedule', false); b.open = true; b.scrollIntoView({ block: 'start' }); } return; }
-      activate(location.hash === '#changes' ? 'changes' : 'schedule', false);
-      // Bottom navigation «Изменения» on a phone: bring the tab into view.
-      if (e.isTrusted && location.hash === '#changes') $('.tabs')?.scrollIntoView({ block: 'start' });
+    $('.skip-link').addEventListener('click', (e) => {
+      e.preventDefault();
+      const heading = isChanges() ? $('#changes-heading') : $('[data-page-title]');
+      heading.tabIndex = -1;
+      heading.focus();
     });
-    window.SchedulePage = { showChanges: () => activate('changes') };
+    window.addEventListener('hashchange', activateView);
+    activateView();
   }
 
   /* Class picker --------------------------------------------------- */
@@ -70,48 +96,86 @@
     if (toggle) { toggle.setAttribute('aria-expanded', String(picker.dataset.collapsed !== 'true')); toggle.textContent = picker.dataset.collapsed === 'true' ? 'Сменить класс' : 'Свернуть'; toggle.hidden = !selectedClass; }
   }
 
-  function setClass(className, { rerender = true } = {}) {
+  function setClass(className, { rerender = true, remember = false } = {}) {
     const n = site.normalizeClass(className);
-    selectedClass = availableClasses.includes(n) ? n : '';
-    selectedDay = null;
+    const next = availableClasses.includes(n) ? n : '';
+    if (next !== selectedClass) {
+      selectedDay = null;
+      $('.changes-full').open = false;
+    }
+    selectedClass = next;
     document.querySelectorAll('[data-class-name]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.className === selectedClass)));
-    document.querySelectorAll('[data-selected-class-label]').forEach((el) => { el.innerHTML = selectedClass ? `Выбран <b>${esc(selectedClass)}</b>` : 'Класс не выбран'; });
-    const title = $('[data-page-title]'); if (title) title.textContent = selectedClass ? `Расписание ${selectedClass}` : 'Расписание';
-    document.title = `${selectedClass ? `${selectedClass} — ` : ''}Расписание — МОУ СОШ № 20`;
-    const clear = $('[data-clear-class]'); if (clear) clear.hidden = !selectedClass;
-    const share = $('[data-share]'); if (share) share.hidden = !selectedClass;
-    if (selectedClass) site.storageSet('school:selectedClass', selectedClass); else site.storageRemove('school:selectedClass');
+    $('[data-selected-class-label]').innerHTML = selectedClass ? `Выбран <b>${esc(selectedClass)}</b>` : 'Класс не выбран';
+    $('[data-changes-class]').value = selectedClass;
+    $('[data-changes-class-label]').textContent = selectedClass || 'Все классы';
+    $('[data-page-title]').textContent = selectedClass ? `Расписание ${selectedClass}` : 'Расписание';
+    $('[data-clear-class]').hidden = !selectedClass;
+    $('[data-share]').hidden = !selectedClass;
+    // Following somebody else's link must not replace the class pinned on the home page.
+    if (remember) {
+      if (selectedClass) site.storageSet('school:selectedClass', selectedClass);
+      else site.storageRemove('school:selectedClass');
+    } else if (selectedClass && !site.storageGet('school:selectedClass')) {
+      site.storageSet('school:selectedClass', selectedClass);
+    }
     const p = new URLSearchParams(location.search);
-    if (selectedClass) p.set('class', selectedClass); else p.delete('class');
+    if (selectedClass) p.set('class', selectedClass);
+    else if (site.storageGet('school:selectedClass')) p.set('class', 'all');
+    else p.delete('class');
     p.delete('v');
     try { history.replaceState(null, '', `${location.pathname}${p.toString() ? `?${p}` : ''}${location.hash}`); } catch (_) {}
-    if (rerender) renderAll();
+    updateNavigation();
+    if (rerender && scheduleRows) renderAll();
+  }
+
+  function setClassOptions() {
+    renderClassPicker();
+    $('[data-changes-class]').innerHTML = '<option value="">Все классы</option>' +
+      availableClasses.map((cls) => `<option value="${esc(cls)}">${esc(cls)}</option>`).join('');
   }
 
   function initClassPicker() {
     availableClasses = [...new Set(availableClasses.map(site.normalizeClass).filter(Boolean))].sort(classCollator.compare);
-    const q = site.normalizeClass(new URLSearchParams(location.search).get('class')), saved = site.normalizeClass(site.storageGet('school:selectedClass'));
-    selectedClass = [q, saved].find((x) => availableClasses.includes(x)) || '';
-    renderClassPicker();
-    setClass(selectedClass, { rerender: false });
+    const query = new URLSearchParams(location.search).get('class');
+    const q = site.normalizeClass(query), saved = site.normalizeClass(site.storageGet('school:selectedClass'));
+    setClassOptions();
+    setClass(query === 'all' ? '' : [q, saved].find((x) => availableClasses.includes(x)), { rerender: false });
     setCollapsed(true);
+    $('[data-changes-class]').addEventListener('change', (e) => {
+      setClass(e.target.value);
+      setCollapsed(true);
+    });
+    $('[data-changes-output]').addEventListener('click', (e) => {
+      const link = e.target.closest('[data-open-class]');
+      if (!link) return;
+      chooseDate($('[data-changes-day][aria-pressed="true"]').dataset.changesDay);
+      setClass(link.dataset.openClass);
+      setCollapsed(true);
+      activateView();
+    });
+    document.querySelectorAll('[data-changes-day]').forEach((button) => {
+      button.addEventListener('click', () => {
+        chooseDate(button.dataset.changesDay);
+        renderChanges(todayState());
+      });
+    });
     $('[data-class-buttons]')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-class-name]');
       if (!b) return;
-      setClass(b.dataset.className);
+      setClass(b.dataset.className, { remember: true });
       setCollapsed(true);
     });
     $('[data-picker-toggle]')?.addEventListener('click', () => setCollapsed($('[data-picker]').dataset.collapsed !== 'true'));
-    $('[data-clear-class]')?.addEventListener('click', () => { setClass(''); setCollapsed(false); });
+    $('[data-clear-class]')?.addEventListener('click', () => { setClass('', { remember: true }); setCollapsed(false); });
   }
 
   function applyDerivedClasses(rows) {
     const derived = core.deriveClasses(rows);
     if (!derived.length) return;
-    const previous = selectedClass;
+    if (derived.length === availableClasses.length && derived.every((c, i) => c === availableClasses[i])) return;
     availableClasses = derived;
-    renderClassPicker();
-    setClass(previous && availableClasses.includes(previous) ? previous : '', { rerender: false });
+    setClassOptions();
+    setClass(selectedClass, { rerender: false });
     setCollapsed(true);
   }
 
@@ -231,7 +295,10 @@
     box.className = 'alert';
     box.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg><div><strong>Есть изменения в ${esc(selectedClass)}</strong><p>${esc(site.capitalize(parts.join(', ')))}.</p><a href="#changes" data-open-changes>Посмотреть изменения →</a></div>`;
     box.hidden = false;
-    box.querySelector('[data-open-changes]')?.addEventListener('click', (e) => { e.preventDefault(); window.SchedulePage?.showChanges(); $('#changes-panel')?.scrollIntoView({ block: 'start' }); });
+    box.querySelector('[data-open-changes]').addEventListener('click', () => {
+      chooseDate('');
+      renderChanges(todayState());
+    });
   }
 
   function renderBells(state) {
@@ -250,7 +317,6 @@
   /* Изменения (two school days) ----------------------------------- */
 
   function lessonOldText(base) { return core.lessonText(base); }
-  function lessonNewText(next) { return core.lessonText(next); }
   function typeLabel(type) { return ({ cancelled: 'ОТМЕНЕНО', changed: 'ИЗМЕНЕНО', room: 'НОВЫЙ КАБИНЕТ', merged: 'ВЕСЬ КЛАСС ВМЕСТЕ', added: 'ДОБАВЛЕНО' })[type] || ''; }
 
   // One lesson of the «Изменения» tab: the room is the biggest thing on the card, the time is small.
@@ -258,7 +324,7 @@
     const time = bellRange(x.lesson, date), cancel = x.type === 'cancelled', next = x.newLesson || x.base || {}, base = x.base;
     const isNow = clock?.state === 'now', title = cancel ? 'Урок отменён' : next.subject || x.change || 'Урок';
     const meta = `<span class="student-lesson__time">${esc(time)}</span>`;
-    const room = !cancel && next.room ? `<span class="student-lesson__room"><small>каб.</small>${core.roomMarkup(next.room)}</span>` : '';
+    const room = !cancel && next.room ? `<span class="student-lesson__room${next.room.length > 4 ? ' long-room' : ''}"><small>каб.</small>${core.roomMarkup(next.room)}</span>` : '';
     let detail = '';
     if (cancel && base) detail = `<span class="student-lesson__previous">${esc(base.subject || '')}${base.room ? ' · каб. ' + esc(base.room) : ''}</span>`;
     else if (x.type === 'room') detail = `<span class="student-room-change">Был кабинет ${esc(base?.room || '—')}</span>`;
@@ -276,37 +342,98 @@
     return `<div class="day-bounds" role="note">${short ? '<b>Сокращённые уроки</b>' : ''}${lines.map((x) => `<span>${esc(x)}</span>`).join('')}</div>`;
   }
 
-  function summaryMarkup(rows) {
-    const changed = rows.filter((x) => x.type !== 'normal'), counts = { cancelled: 0, changed: 0, room: 0, merged: 0, added: 0 };
-    changed.forEach((x) => { counts[x.type] = (counts[x.type] || 0) + 1; });
-    if (!changed.length) return '<span class="student-change-pill is-ok">Без изменений</span>';
-    return `<span class="student-change-pill">${changeCountLabel(changed.length)}</span>${counts.cancelled ? `<span class="student-change-pill cancelled">отмен ${counts.cancelled}</span>` : ''}${counts.changed ? `<span class="student-change-pill changed">замен ${counts.changed}</span>` : ''}${counts.room ? `<span class="student-change-pill room">кабинетов ${counts.room}</span>` : ''}${counts.merged ? `<span class="student-change-pill merged">вместе ${counts.merged}</span>` : ''}${counts.added ? `<span class="student-change-pill added">добавлено ${counts.added}</span>` : ''}`;
-  }
-
-  function renderSelectedClassDay(label, date, state) {
-    const rows = core.actualDay(scheduleRows, changesRows, date, selectedClass), title = fmtDate(date);
+  function renderSelectedClassDay(date, state, published) {
+    const rows = core.actualDay(scheduleRows, changesRows, date, selectedClass);
     const today = sameDay(date, state.today), minutes = core.nowMinutes();
-    return `<section class="student-day-card"><header class="student-day-card__head"><div><span class="section-kicker">${esc(label)} · ${esc(selectedClass)}</span><h3>${esc(title)}</h3></div><div class="student-change-summary">${summaryMarkup(rows)}</div></header>${boundsMarkup(rows, date)}<div class="student-day-lessons">${rows.length ? rows.map((x) => lessonMarkup(x, today ? core.lessonClock(x, state.moment, minutes, date) : null, date)).join('') : '<div class="empty-state"><strong>Уроков нет.</strong><span>На этот день расписание не найдено.</span></div>'}</div></section>`;
+    const details = $('.changes-full');
+    const key = selectedClass + site.dateKey(date);
+    if (details.dataset.day !== key) details.open = false;
+    details.dataset.day = key;
+    details.hidden = !rows.length;
+    $('[data-changes-full-title]').textContent = 'Расписание на ' + site.formatSchoolDate(date, { year: false });
+    const lessons = $('[data-changes-lessons]');
+    const html = rows.map((x) => lessonMarkup(x, today ? core.lessonClock(x, state.moment, minutes, date) : null, date)).join('');
+    if (lessons.innerHTML !== html) lessons.innerHTML = html;
+    return changes.brief(rows, date, published);
   }
 
-  function renderAllClassesDay(label, date) {
-    const rows = core.changeRowsFor(changesRows, date), title = fmtDate(date);
-    if (!rows.length) return `<section class="student-day-card"><header class="student-day-card__head"><div><span class="section-kicker">${esc(label)}</span><h3>${esc(title)}</h3></div><span class="status status--ok">Без изменений</span></header><div class="student-day-lessons"><div class="empty-state"><strong>Изменений нет.</strong><span>Все классы занимаются по основному расписанию.</span></div></div></section>`;
+  function renderAllClassesDay(date, published) {
+    const rows = core.changeRowsFor(changesRows, date);
+    if (!rows.length) {
+      return `<div class="empty-state"><strong>${published ? 'Изменений нет' : 'Основное расписание'}</strong>
+        <span>Выберите класс, чтобы посмотреть уроки.</span></div>`;
+    }
     const grouped = new Map();
-    rows.forEach((r) => { if (!grouped.has(r.className)) grouped.set(r.className, []); grouped.get(r.className).push(r); });
-    return `<section class="student-day-card"><header class="student-day-card__head"><div><span class="section-kicker">${esc(label)}</span><h3>${esc(title)}</h3></div><span class="status">${changeCountLabel(rows.length)}</span></header><div class="all-change-groups">${[...grouped].map(([cls, list]) => `<article class="class-change-card"><div class="class-change-card__head"><strong>${esc(cls)}</strong><span class="student-change-pill">${changeCountLabel(list.length)}</span></div><div class="class-change-list">${list.map((ch) => {
-      const b = core.baseLessonsFor(scheduleRows, date, cls).get(ch.lesson), x = core.classifyChange(b, ch);
-      return `<div class="class-change-row"><span class="class-change-row__lesson">${x.lesson} урок</span><div>${x.type === 'cancelled' ? `<b>Урок отменён</b><span class="student-lesson__previous">${esc(lessonOldText(b) || 'Урок')}</span>` : x.type === 'room' ? `<b>${esc(x.newLesson?.subject || b?.subject || '')}</b><span class="student-room-change">каб. ${esc(b?.room || '—')} → ${esc(x.newLesson?.room || '—')}</span>` : x.type === 'merged' ? `<b>${esc(x.newLesson.subject)}</b><span class="student-room-change">весь класс вместе в каб. ${esc(x.newLesson.room)} · было по группам: ${esc(b.room)}</span>` : `${b ? `<span class="student-lesson__previous">Было: ${esc(lessonOldText(b))}</span>` : ''}<b>${esc(lessonNewText(x.newLesson) || ch.change)}</b>`}${ch.note ? `<small>${esc(ch.note)}</small>` : ''}</div><span class="student-lesson__badge ${x.type}">${typeLabel(x.type)}</span></div>`;
-    }).join('')}</div></article>`).join('')}</div></section>`;
+    for (const row of rows) {
+      if (!grouped.has(row.className)) grouped.set(row.className, []);
+      grouped.get(row.className).push(row);
+    }
+    const groups = [...grouped].map(([cls, list]) => {
+      const base = core.baseLessonsFor(scheduleRows, date, cls);
+      const content = list.map((ch) => {
+        const old = base.get(ch.lesson);
+        const x = core.classifyChange(old, ch);
+        const info = core.cellInfo(x);
+        const title = x.type === 'cancelled' ? 'Урок отменён' : core.lessonText(info);
+        const previous = x.type === 'cancelled' ? lessonOldText(old) : site.capitalize(info.old);
+        return `<div class="class-change-row">
+          <span class="class-change-row__lesson">${x.lesson} урок</span>
+          <div><b>${esc(title)}</b>
+            ${previous ? `<span class="student-lesson__previous">${esc(previous)}</span>` : ''}
+            ${x.note ? `<small>${esc(x.note)}</small>` : ''}
+          </div>
+          <span class="student-lesson__badge ${x.type}">${typeLabel(x.type)}</span>
+        </div>`;
+      }).join('');
+      return `<article class="class-change-card">
+        <button type="button" class="class-change-card__head" data-open-class="${esc(cls)}">
+          <strong>${esc(cls)}</strong><span>Расписание класса →</span>
+        </button>
+        <div class="class-change-list">${content}</div>
+      </article>`;
+    });
+    return `<section class="student-day-card">
+      <header class="student-day-card__head"><h3>${esc(fmtDate(date))}</h3><span class="status">${changeCountLabel(rows.length)}</span></header>
+      <div class="all-change-groups">${groups.join('')}</div>
+    </section>`;
   }
 
   function renderChanges(state) {
-    const target = $('[data-changes-output]');
-    if (!target) return;
-    if (changesError && (!changesRows || !changesRows.length)) { target.innerHTML = '<div class="empty-state empty-state--large"><strong>Не удалось проверить изменения.</strong><span>Основное расписание доступно на соседней вкладке. Повторите загрузку кнопкой «Обновить».</span></div>'; return; }
-    const w = site.schoolChangeWindow();
-    const firstLabel = w.firstIsToday ? 'Сегодня' : 'Ближайший учебный день', secondLabel = 'Следующий учебный день';
-    target.innerHTML = `<div class="change-context"><span>${selectedClass ? `Показано <strong>актуальное расписание ${esc(selectedClass)}</strong> с уже внесёнными изменениями.` : 'Изменения сгруппированы по классам. Выберите класс выше — увидите готовое актуальное расписание дня.'}</span><span>Выходные и каникулы пропускаются автоматически.</span></div><div class="change-days">${selectedClass ? renderSelectedClassDay(firstLabel, w.first, state) + renderSelectedClassDay(secondLabel, w.second, state) : renderAllClassesDay(firstLabel, w.first) + renderAllClassesDay(secondLabel, w.second)}</div>`;
+    const target = $('[data-changes-output]'), stamp = $('[data-changes-stamp]');
+    const tabs = $('.changes-dates');
+    if (!scheduleRows || !changesRows) return;
+    if (changesError || scheduleError || !scheduleRows.length) {
+      tabs.hidden = stamp.hidden = $('.changes-full').hidden = true;
+      const message = changesError ? 'Не удалось проверить изменения.' : 'Не удалось загрузить расписание.';
+      target.innerHTML = `<div class="empty-state empty-state--large"><strong>${message}</strong><span>Проверьте подключение и нажмите «Обновить».</span></div>`;
+      return;
+    }
+    const w = site.schoolChangeWindow(state.today), days = [w.first, w.second];
+    const finished = w.firstIsToday && (selectedClass ? state.moment : core.bellMoment()).type === 'after';
+    const date = changes.chooseDay(days, chosenDate, changesRows, selectedClass, finished);
+    tabs.hidden = false;
+    tabs.querySelectorAll('button').forEach((button, i) => {
+      const active = sameDay(days[i], date);
+      button.textContent = changes.dayLabel(days[i], state.today);
+      button.dataset.changesDay = site.dateKey(days[i]);
+      button.setAttribute('aria-pressed', String(active));
+      button.classList.toggle('is-active', active);
+    });
+
+    const publication = changes.publication(publicationRows, date);
+    const stale = [SHEET_SCHEDULE, SHEET_CHANGES, SHEET_STATUS].map(site.getSheetMeta).find((m) => m?.stale);
+    const unknown = ['error', 'missing'].includes(site.getSheetMeta(SHEET_STATUS)?.source);
+    const pending = !publication && !core.changeRowsFor(changesRows, date).length;
+    stamp.hidden = false;
+    stamp.classList.toggle('has-error', !!stale);
+    stamp.classList.toggle('pending', !publication && !stale);
+    stamp.textContent = stale ? 'Нет связи · сохранённая версия от ' + site.formatCacheTime(stale.savedAt)
+      : publication || (pending && !unknown ? 'На этот день публикаций пока нет' : 'Время публикации недоступно');
+
+    if (!selectedClass) $('.changes-full').hidden = true;
+    const html = selectedClass ? renderSelectedClassDay(date, state, !!publication)
+      : renderAllClassesDay(date, !!publication);
+    if (target.innerHTML !== html) target.innerHTML = html;
   }
 
   /* Data ----------------------------------------------------------- */
@@ -319,13 +446,19 @@
     return latest ? `Обновлено: ${site.formatCacheTime(latest)}` : 'Данные загружены';
   }
 
-  async function loadData({ force = false, quiet = false } = {}) {
+  async function loadData({ force = false, quiet = false, fresh = false } = {}) {
     const s = $('[data-schedule-output]'), c = $('[data-changes-output]');
-    if (!quiet) {
+    if (!quiet && !scheduleRows) {
       if (s) s.innerHTML = '<div class="loading-state"><strong>Загружаем расписание</strong><span>Получаем данные из школьной таблицы.</span></div>';
       if (c) c.innerHTML = '<div class="loading-state"><strong>Проверяем изменения</strong><span>Формируем актуальное расписание.</span></div>';
     }
-    const [sr, cr] = await Promise.allSettled([site.loadSheet(SHEET_SCHEDULE, { force }), site.loadSheet(SHEET_CHANGES, { force }), site.loadCalendar({ force }), core.loadBells({ force })]);
+    const [sr, cr, status] = await Promise.allSettled([
+      site.loadSheet(SHEET_SCHEDULE, { force }),
+      site.loadSheet(SHEET_CHANGES, { force, fresh, ttl: 60000 }),
+      site.loadSheet(SHEET_STATUS, { force, fresh, optional: true, ttl: 60000 }),
+      site.loadCalendar({ force }), core.loadBells({ force })
+    ]);
+    publicationRows = status.status === 'fulfilled' ? status.value : [];
     scheduleError = sr.status === 'rejected'; changesError = cr.status === 'rejected';
     scheduleRows = scheduleError ? (scheduleRows || []) : sr.value;
     changesRows = changesError ? (changesRows || []) : cr.value;
@@ -349,16 +482,23 @@
     const refresh = $('[data-refresh]');
     refresh?.addEventListener('click', async () => {
       refresh.disabled = true; refresh.classList.add('is-loading');
-      try { await loadData({ force: true }); window.SiteShell?.refreshFreshness(); } finally { refresh.disabled = false; refresh.classList.remove('is-loading'); }
+      try { await loadData({ force: true }); } finally { refresh.disabled = false; refresh.classList.remove('is-loading'); }
     });
     $('[data-print]')?.addEventListener('click', () => window.print());
     const share = $('[data-share]');
     share?.addEventListener('click', async () => {
       if (!selectedClass) return;
-      const url = `${location.origin}${location.pathname}?class=${encodeURIComponent(selectedClass)}`;
+      const link = new URL(location.pathname, location.origin);
+      link.searchParams.set('class', selectedClass);
+      if (isChanges()) {
+        const date = $('[data-changes-day][aria-pressed="true"]')?.dataset.changesDay;
+        if (date) link.searchParams.set('date', date);
+        link.hash = 'changes';
+      }
+      const url = link.href;
       const label = share.querySelector('span');
       try {
-        if (navigator.share) await navigator.share({ title: `Расписание ${selectedClass} — МОУ СОШ № 20`, url });
+        if (navigator.share) await navigator.share({ title: document.title, url });
         else { await navigator.clipboard.writeText(url); if (label) { label.textContent = 'Ссылка скопирована'; setTimeout(() => { label.textContent = 'Ссылка на класс'; }, 2000); } }
       } catch (_) { /* пользователь закрыл окно «Поделиться» */ }
     });
@@ -369,7 +509,12 @@
       renderSchedule(todayState());
       $(`[data-day-index="${selectedDay}"]`)?.focus();
     });
-    setInterval(renderAll, 30000);
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (isChanges() && Date.now() - (site.getSheetMeta(SHEET_CHANGES)?.savedAt || 0) >= 60000) {
+        loadData({ quiet: true, fresh: true });
+      } else if (scheduleRows) renderAll();
+    }, 30000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && scheduleRows) loadData({ quiet: true }); });
   }
 
@@ -385,10 +530,10 @@
     initClassPicker();
     initActions();
     // A newer copy from Google came in the background: redraw quietly.
-    site.onSheetsUpdated?.((names) => { if ([SHEET_SCHEDULE, SHEET_CHANGES, 'Звонки', 'Звонки_даты', 'Календарь'].some((n) => names.has(n))) loadData({ quiet: true }); });
-    loadData().then(() => {
-      if (location.hash === '#changes' && window.matchMedia('(max-width: 979px)').matches) $('.tabs')?.scrollIntoView({ block: 'start' });
+    site.onSheetsUpdated?.((names) => {
+      if ([SHEET_SCHEDULE, SHEET_CHANGES, SHEET_STATUS, 'Звонки', 'Звонки_даты', 'Календарь'].some((n) => names.has(n))) loadData({ quiet: true });
     });
+    loadData();
     if (location.hash === '#bells') { const b = $('#bells'); if (b) { b.open = true; setTimeout(() => b.scrollIntoView({ block: 'start' }), 300); } }
   });
 })();

@@ -276,8 +276,10 @@
     renderChangesTile();
     renderHeroNext();
     renderBot();
-    const link = $('[data-hd-schedule-link]');
-    if (link) link.href = ui.cls ? `schedule.html?class=${encodeURIComponent(ui.cls)}` : 'schedule.html';
+    const url = ui.cls ? `schedule.html?class=${encodeURIComponent(ui.cls)}` : 'schedule.html';
+    $$('.topnav a[href^="schedule.html"], .hd-tile--changes, [data-hd-schedule-link], [data-nav-key="changes"], [data-nav-key="schedule"]').forEach((link) => {
+      link.href = url + link.hash;
+    });
   }
 
   /* Events and loading ---------------------------------------------- */
