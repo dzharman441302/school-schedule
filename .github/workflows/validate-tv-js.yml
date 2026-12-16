@@ -8,6 +8,10 @@ on:
       - 'tv-students.js'
       - 'tv-core.js'
       - 'tv-today.js'
+      - 'tv-tips.js'
+      - 'tv-tips.css'
+      - 'data/tv-tips.json'
+      - 'assets/illustrations/tv-*.webp'
       - 'today-core.js'
       - 'menu-core.js'
       - 'data/menu-cycle.json'
@@ -44,6 +48,7 @@ jobs:
           node --check tv.js
           node --check tv-students.js
           node --check tv-today.js
+          node --check tv-tips.js
           node --check lateness-core.js
           node --check subject-names.js
       - name: Canteen cycle, holidays and daily replacements
@@ -54,6 +59,8 @@ jobs:
         run: node tests/tv-students.js
       - name: Today slide and audience-specific blocks
         run: node tests/tv-today.js
+      - name: Daily student tips and rotation
+        run: node tests/tv-tips.js
       - name: Lateness marks, counted shifts, streaks and the weekly rating
         run: node tests/lateness-core.js
       - name: Check both screens share the stage and load scripts in order
@@ -72,7 +79,8 @@ jobs:
             assert(text.includes('tv.css'),html+': tv.css');
             assert(text.includes('id="stage"'),html+': 1920×1080 stage');
             const scripts=[...text.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)].map(m=>m[1].split('?')[0]);
-            const want=[...order,...extra,'tv-core.js','achievements-public.js','tv-today.js',app];
+            const tips = html === 'tv-students.html' ? ['tv-tips.js'] : [];
+            const want=[...order,...extra,'tv-core.js','achievements-public.js','tv-today.js',...tips,app];
             assert.deepEqual(scripts,want,html+': script order');
           }
           console.log('Subject names, shared stage and TV script order verified');

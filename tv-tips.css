@@ -1,0 +1,31 @@
+/* «Твой ход» on the 1920 × 1080 student stage. The first card changes each turn. */
+.tv-tips{display:grid;grid-template-columns:1.36fr 1fr;grid-template-rows:1fr 1fr;gap:23px;flex:1;min-height:0}
+.tv-tip{min-width:0;min-height:0;overflow:hidden;position:relative;background:var(--paper);padding:27px 30px;display:grid;grid-template-rows:42px minmax(0,1fr);gap:10px;border:3px solid var(--ink);box-shadow:var(--hard);border-radius:30px}
+.tv-tip:first-child{grid-row:span 2;padding:44px 40px 42px;gap:26px;grid-template-rows:51px minmax(0,1fr)}
+.tip-food{--paper:#fff1e5;--tone:#b8400a;--icon:#e7520a;--art:url(assets/illustrations/tv-food.webp)}
+.tip-study{--paper:#e9f6ff;--tone:#125998;--icon:#1263ab;--art:url(assets/illustrations/tv-study.webp)}
+.tip-social{--paper:#f3efff;--tone:#6224b7;--icon:#7630cf;--art:url(assets/illustrations/tv-social.webp)}
+.tip-label{display:flex;align-items:center;gap:15px;color:var(--tone);font-size:24px;text-transform:uppercase;letter-spacing:.055em;font-weight:800}
+.tip-label svg{width:42px;height:42px;padding:8px;color:white;background:var(--icon);border-radius:13px;stroke-width:2.2;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.tip-label small{font-weight:620;font-size:19px;color:#425575;letter-spacing:0;text-transform:none;padding-left:14px;border-left:2px solid #15233f38}
+.tv-tip:first-child .tip-label{font-size:29px}
+.tv-tip:first-child .tip-label small{font-size:24px}
+.tv-tip:first-child .tip-label svg{width:51px;height:51px;padding:10px}
+.tip-copy{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;min-height:0;min-width:0}
+.tip-copy>*{flex:none}
+.tip-copy h2{width:100%;font:800 42px/1.1 var(--display);letter-spacing:-.025em;text-wrap:balance;overflow-wrap:anywhere;padding-bottom:4px}
+.tip-bottom{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.tip-bottom p{font-size:32px;font-weight:620;line-height:1.23;width:calc(100% - 191px);text-wrap:pretty;overflow-wrap:anywhere}
+.tip-social p{color:#46217d}
+.tip-art{flex:0 0 170px;height:170px;display:grid;place-items:center}
+.tip-art i{background-image:var(--art);background-repeat:no-repeat}
+.tv-tip:first-child .tip-copy{gap:26px}
+.tv-tip:first-child h2{font-size:73px;padding-bottom:7px}
+.tv-tip:first-child .tip-bottom{gap:22px}
+.tv-tip:first-child p{width:calc(100% - 390px);font-size:43px;line-height:1.24}
+.tv-tip:first-child .tip-art{flex-basis:366px;height:366px}
+
+/* Leave space for the two named slides, the rating, and the connection indicator. */
+.has-tips .tv-pager{gap:10px}
+.has-tips .tv-chip{min-width:64px;padding:0 13px;font-size:22px}
+.has-tips .tv-fresh{font-size:21px}

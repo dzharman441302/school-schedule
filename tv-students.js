@@ -2,10 +2,9 @@
 // ещё будут сегодня. Параллели сменяются каждые 15 секунд; ?parallel=9 закрепляет
 // одну параллель за экраном (10 и 11 классы показываются вместе). После параллелей —
 // слайд «Пунктуальность»: рейтинг классов по опозданиям (lateness-core.js).
-// Слайд «Сегодня» (tv-today.js, 20 с): на переменах — один раз за круг, в остальное время
-// (уроки, до 1-го урока, после 14:00) — через раз; когда уроков нет — он один. На экране,
-// закреплённом за параллелью (?parallel=N), его нет. ?slide=today — только он
-// (с &time=11:30 и &date=2026-11-23 — превью любого момента).
+// «Сегодня» и «Твой ход» по 20 с: на переменах после полного круга параллелей,
+// в остальное время по очереди между табло. ?parallel=N отключает оба слайда.
+// ?slide=today или ?slide=tips — отдельный показ, &time=11:30&date=2026-12-16 — превью.
 (() => {
   'use strict';
   const site = window.SchoolSite, core = window.ScheduleCore, tv = window.TvCore, late = window.LatenessCore, config = window.SCHOOL_CONFIG || {};
@@ -15,27 +14,32 @@
   const SHEETS = ['Расписание', 'Изменения'];
   const esc = site.escapeHtml;
   const board = document.getElementById('board');
-  const rawLock = new URLSearchParams(location.search).get('parallel');
+  const params = new URLSearchParams(location.search);
+  const rawLock = params.get('parallel');
   const asked = rawLock === '10' || rawLock === '11' ? '10-11' : rawLock || '';
   let lock = '';
 
   const LATE_KEY = 'late';
   const TODAY_KEY = 'today';
-  const onlyToday = new URLSearchParams(location.search).get('slide') === 'today';
-  const todaySlide = window.TvToday && !asked ? window.TvToday.create({ audience: 'students' }) : null;
-  const isToday = (key) => String(key || '').startsWith(TODAY_KEY);
+  const TIPS_KEY = 'tips';
+  const onlyToday = params.get('slide') === TODAY_KEY;
+  const onlyTips = !asked && params.get('slide') === TIPS_KEY;
+  const todaySlide = !asked && !onlyTips ? window.TvToday?.create({ audience: 'students' }) : null;
+  const tipsSlide = !asked && !onlyToday ? window.TvTips?.create() : null;
+  const slides = { today: todaySlide, tips: tipsSlide };
+  const kind = (key) => key?.split(':')[0];
+  const slideFor = (key) => slides[kind(key)];
   let scheduleRows = [], changesRows = [], markRows = [], shiftRows = [], loaded = false, failed = false, view = null, lastKey = '';
-  const rotation = tv.createRotation({ size: 1, period: PERIOD, onTurn: () => show(true), periodOf: (keys) => (isToday(keys[0]) ? todaySlide.period : PERIOD), sameAs: (key) => (isToday(key) ? TODAY_KEY : key) });
+  const rotation = tv.createRotation({ size: 1, period: PERIOD, onTurn: () => show(true), periodOf: ([key]) => slideFor(key)?.period || PERIOD, sameAs: kind });
 
-  const gradeLabel = (key) => (key === '10-11' ? '10–11' : key === LATE_KEY ? 'Рейтинг' : isToday(key) ? 'Сегодня' : key);
+  const gradeLabel = (key) => ({ '10-11': '10–11', late: 'Рейтинг', today: 'Сегодня', tips: 'Твой ход' }[kind(key)] || key);
 
-  // Where the «Сегодня» slide goes among the boards: once per round on a break, otherwise
-  // after every board; alone when there is no board. Keys stay unique for the rotation.
-  function withToday(base, s, m) {
-    if (!todaySlide || !todaySlide.available(m)) return base;
-    if (onlyToday || !base.length) return [`${TODAY_KEY}:0`];
-    if (s.type === 'break') return [...base, `${TODAY_KEY}:0`];
-    return base.flatMap((key, i) => [key, `${TODAY_KEY}:${i}`]);
+  function withSlides(base, s, available) {
+    if (!available.length) return base;
+    if (onlyToday) return ['today:0'];
+    if (!base.length && available.length === 1 && available[0] === TIPS_KEY) return ['tips:0', 'tips:1', 'tips:2'];
+    if (s.type === 'break' || base.length < 2) return [...base, ...available.map((name) => name + ':0')];
+    return base.flatMap((key, i) => [key, `${available[i % available.length]}:${i}`]);
   }
 
   // Parallels from the class list in config.js (or the schedule itself): 5, 6, … 10–11.
@@ -71,13 +75,14 @@
   }
 
   function rebuild(m = tv.moment(), s = tv.bellState(m)) {
-    const all = parallels();
+    const all = onlyTips ? [] : parallels();
     lock = all.some((g) => g.key === asked) ? asked : ''; // an unknown ?parallel= is ignored
     const groups = all.filter((g) => !lock || g.key === lock);
     const snaps = groups.map((g) => snapshot(g, m, s)).filter((x) => x.rows.length);
     const rating = lock ? null : lateBoard(all.flatMap((g) => g.classes), m);
     const base = snaps.map((x) => x.key).concat(rating ? [LATE_KEY] : []);
-    view = { m, s, rating, base, snaps: new Map(snaps.map((x) => [x.key, x])), keys: withToday(base, s, m) };
+    const available = Object.keys(slides).filter((name) => slides[name]?.available(m));
+    view = { m, s, rating, base, available, snaps: new Map(snaps.map((x) => [x.key, x])), keys: withSlides(base, s, available) };
     rotation.setKeys(view.keys);
   }
 
@@ -160,6 +165,7 @@
   }
 
   function emptyHtml(m, s) {
+    if (onlyTips) return '<section class="tv-empty"><h2>Твой ход</h2><p>Библиотека недоступна. Повторим загрузку через минуту.</p></section>';
     const next = site.capitalize(tv.dayLabel(site.nextSchoolDay(m.date)));
     if (s.type === 'off') return `<section class="tv-empty"><h2>Сегодня выходной</h2><p>Следующий учебный день — ${esc(next)}</p></section>`;
     if (!loaded) return failed
@@ -173,8 +179,9 @@
     const { m, s } = view;
     const key = rotation.current()[0];
     const stage = document.getElementById('stage');
-    stage.classList.toggle('is-today', isToday(key));
-    if (isToday(key)) return showToday(turned, m, s);
+    stage.classList.toggle('has-tips', view.available.includes(TIPS_KEY));
+    stage.classList.toggle('is-today', Boolean(slideFor(key)));
+    if (slideFor(key)) return showSlide(turned, m, s, key);
     const rating = key === LATE_KEY ? view.rating : null;
     const snap = rating ? null : view.snaps.get(key);
     const grade = snap ? snap.key : lock || '';
@@ -193,40 +200,38 @@
       }).join('');
       board.innerHTML = `<section class="tv-card" style="--cols:${snap.cols.length};--rows:${snap.rows.length}"><div class="pb-head"><span class="tv-corner">Класс</span>${snap.cols.map((n) => headCell(n, s, nextCol, m.date)).join('')}</div><div class="pb-rows">${rows}</div></section>`;
     }
-    const pages = rotation.pages();
-    const started = rotation.sync();
-    const nextKey = view.keys[(rotation.page() + 1) % view.keys.length];
-    const last = rotation.current()[0] === view.base[view.base.length - 1];
-    const text = lock ? 'Параллель закреплена за этим экраном' : pages <= 1 ? '' : isToday(nextKey) ? 'Дальше «Сегодня» через 15 с' : last && view.rating ? 'Снова расписание через 15 с' : 'Следующая параллель через 15 с';
-    renderPager(key);
-    document.getElementById('next-text').textContent = snap || rating ? text : '';
-    if (turned || started || pages <= 1) tv.restartBar(rotation.currentPeriod(), pages > 1);
+    renderFooter(key, turned);
     tv.fitWhenReady(stage);
   }
 
-  // The boards as chips, and one «Сегодня» chip lit while the slide is on.
-  function renderPager(key) {
-    if (lock || onlyToday) return tv.renderPager([], 0, '');
-    const labels = view.base.map(gradeLabel).concat(view.keys.some(isToday) && view.base.length ? ['Сегодня'] : []);
-    const index = isToday(key) ? labels.length - 1 : view.base.indexOf(key);
-    tv.renderPager(labels, Math.max(0, index), '');
+  function renderFooter(key, turned) {
+    const pages = rotation.pages(), started = rotation.sync(), period = rotation.currentPeriod();
+    const labels = lock || onlyToday || onlyTips ? [] : [...view.base, ...view.available];
+    let text = lock && key ? 'Параллель закреплена за этим экраном' : '';
+    if (pages > 1) {
+      const next = view.keys[(rotation.page() + 1) % view.keys.length];
+      let action = 'Следующая параллель';
+      if (kind(next) === TIPS_KEY && kind(key) === TIPS_KEY) action = 'Следующая рубрика';
+      else if (slideFor(next) || next === LATE_KEY) action = `Дальше «${gradeLabel(next)}»`;
+      else if (slideFor(key)) action = 'Дальше расписание';
+      else if (key === LATE_KEY) action = 'Снова расписание';
+      text = `${action} через ${period / 1000} с`;
+    }
+    tv.renderPager(labels.map(gradeLabel), Math.max(0, labels.indexOf(kind(key))), text);
+    if (turned || started || pages <= 1) tv.restartBar(period, pages > 1);
   }
 
-  function showToday(turned, m, s) {
-    const { head, html } = todaySlide.render(m, s, { rating: view.rating });
+  function showSlide(turned, m, s, key) {
+    const slide = slideFor(key);
+    const { head, html } = slide === tipsSlide ? slide.render(m, turned) : slide.render(m, s, { rating: view.rating });
     document.getElementById('kicker').textContent = head.kicker;
     document.getElementById('grade').textContent = head.title;
     document.getElementById('grade-note').textContent = '';
     document.querySelector('.tv-title')?.setAttribute('data-tone', head.tone);
     board.innerHTML = html;
-    const pages = rotation.pages();
-    const started = rotation.sync();
-    renderPager(rotation.current()[0]);
-    document.getElementById('next-text').textContent = pages > 1 ? 'Дальше расписание через 20 с' : '';
-    if (turned || started || pages <= 1) tv.restartBar(rotation.currentPeriod(), pages > 1);
-    const stage = document.getElementById('stage');
-    tv.fitWhenReady(stage);
-    todaySlide.afterRender(board);
+    renderFooter(key, turned);
+    tv.fitWhenReady(document.getElementById('stage'));
+    slide.afterRender(board);
   }
 
   /* Clock and data -------------------------------------------------- */
@@ -245,6 +250,16 @@
   }
 
   async function load() {
+    const tipsReady = tipsSlide?.load();
+    if (onlyTips) {
+      await Promise.all([tipsReady, site.loadCalendar?.({ force: true }), core.loadBells()]);
+      rebuild();
+      show(false);
+      return;
+    }
+    tipsReady?.then((changed) => {
+      if (changed && view) { rebuild(); show(false); }
+    });
     try {
       await Promise.all([site.loadCalendar?.(), core.loadBells()]);
       const [schedule, changes] = await Promise.all([site.loadSheet(SHEETS[0], { fresh: true }), site.loadSheet(SHEETS[1], { fresh: true, optional: true })]);
@@ -280,7 +295,7 @@
       if (!view) return;
       const before = view.keys.join('|');
       rebuild();
-      if (view.keys.join('|') !== before || view.keys.some(isToday)) show(false);
+      if (view.keys.join('|') !== before || slideFor(rotation.current()[0]) === todaySlide) show(false);
     });
   }
 

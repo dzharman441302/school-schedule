@@ -90,9 +90,9 @@
     return sign * n;
   }
 
-  function cycleDayFor(date, start = state.start) {
+  // The student TV also uses the school calendar, with its own start and 100-day cycle.
+  function cycleDayFor(date, start = state.start, length = state.cycle?.cycleLength || state.cycle?.days?.length || 10) {
     const d = dateOf(date), s = dateOf(start);
-    const length = state.cycle?.cycleLength || state.cycle?.days?.length || 10;
     if (!d || !s) return 0;
     const n = schoolDaysBetween(s, d);
     return (((n % length) + length) % length) + 1;
