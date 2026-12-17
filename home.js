@@ -81,21 +81,71 @@
     return site.capitalize(new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', weekday: 'long' }).format(date));
   }
 
-  function lessonRow(x, focus, moment, date) {
+  function roomLabel(room, featured = false) {
+    if (!room) return '';
+    const split = room.includes('/'), long = room.length > 7;
+    const label = featured ? (split ? 'Кабинеты' : 'Кабинет') : 'каб.';
+    return `<span class="hd-room${split ? ' is-pair' : ''}${long ? ' is-long' : ''}"><small>${label}</small>${core.roomMarkup(room)}</span>`;
+  }
+
+  function lessonRow(x, moment, date) {
     const info = core.cellInfo(x), time = esc(core.bellRange(x.lesson, date));
-    const split = info.room.includes('/'), long = info.room.length > 7;
-    const room = info.room ? `<span class="hd-room${split ? ' is-pair' : ''}${long ? ' is-long' : ''}"><small>${focus ? split ? 'Кабинеты' : 'Кабинет' : 'каб.'}</small>${core.roomMarkup(info.room)}</span>` : '';
     const badge = info.badge ? `<span class="hd-kind">${icon(x.type === 'added' ? 'add' : 'swap')}${esc(info.badge)}</span>` : '';
-    const subject = `<strong>${esc(info.subject)}</strong>${badge}`;
-    if (focus) {
-      const now = moment?.type === 'lesson', next = moment?.type === 'break';
-      const when = now ? 'Сейчас · ' : next ? 'Далее · ' : '';
-      return `<li class="hd-focus" data-lesson="${x.lesson}"${now ? ' aria-current="time"' : ''}>
-        <div><div class="hd-clock"><span>${when}${x.lesson}-й урок</span><i></i>${time}</div>${subject}</div>${room}</li>`;
-    }
+    const now = moment?.current === x, next = !moment?.current && moment?.next === x;
     const past = moment && (moment.type === 'after' || x.lesson < (moment.current || moment.next)?.lesson);
-    return `<li class="hd-row${past ? ' is-past' : ''}" data-lesson="${x.lesson}"><span class="hd-n">${x.lesson}</span>
-      <span class="hd-time">${time}</span><div>${subject}</div>${room}</li>`;
+    const state = now ? ' is-now' : next ? ' is-next' : past ? ' is-past' : '';
+    return `<li class="hd-row${state}" data-lesson="${x.lesson}"${now ? ' aria-current="time"' : ''}>
+      <span class="hd-n">${x.lesson}</span><span class="hd-time">${time}</span>
+      <div><strong>${esc(info.subject)}</strong>${badge}</div>${roomLabel(info.room)}</li>`;
+  }
+
+  // The clock belongs to the selected class. A school bell may ring during
+  // a free period, a cancelled lesson, or before this class starts its shift.
+  function liveMarkup(moment, date, first, today, finished, minutes) {
+    if (!first) return '';
+    if (moment?.type === 'after') {
+      return '<div class="hd-done">На сегодня уроки закончились</div>';
+    }
+    const now = moment?.type === 'lesson', pause = moment?.type === 'break';
+    const lesson = moment?.current || moment?.next || first;
+    const info = core.cellInfo(lesson), time = core.bellRange(lesson.lesson, date);
+    const badge = info.badge ? `<b class="hd-live-kind">${esc(info.badge)}</b>` : '';
+    let title, timer = '', next = '';
+    if (now) {
+      title = `Сейчас · ${lesson.lesson}-й урок`;
+      timer = `До звонка ${core.duration(moment.remaining)}`;
+      if (moment.next) {
+        const following = core.cellInfo(moment.next);
+        next = `<span>Далее в ${esc(core.bellStart(moment.next.lesson, date))}</span>
+          <strong>${esc(following.subject)}</strong>${following.room ? `<em>каб. ${core.roomMarkup(following.room)}</em>` : ''}`;
+      } else {
+        next = '<strong>Последний урок на сегодня</strong>';
+      }
+    } else if (moment) {
+      const gap = pause && core.bellMoment(minutes, date).type === 'lesson';
+      title = pause ? (gap ? 'Окно' : 'Перемена') : 'До начала занятий';
+      timer = pause ? `Через ${core.duration(moment.until)}` : core.duration(moment.until);
+    } else {
+      title = `${label(date, today)} · ${lesson.lesson}-й урок`;
+    }
+    const bar = now ? `<div class="now-card__bar" role="progressbar" aria-label="Прошло урока" aria-valuenow="${moment.progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${moment.progress}%"></span></div>` : '';
+    return `<div class="hd-focus${moment ? '' : ' is-future'}" data-lesson="${lesson.lesson}">
+      ${finished ? '<div class="hd-finished">Сегодня уроки закончились</div>' : ''}
+      <div class="now-card__top"><span class="now-card__label">${esc(title)}</span>
+        ${timer ? `<span class="now-card__pill">${esc(timer)}</span>` : ''}</div>
+      <div class="hd-main-lesson">
+        <div><strong>${esc(info.subject)}</strong>
+          <div class="hd-live-time">${moment && !now ? `${pause ? 'Далее · ' : ''}${lesson.lesson}-й урок · ` : ''}${esc(time)} ${badge}</div>
+        </div>${roomLabel(info.room, true)}
+      </div>
+      ${bar}${next ? `<div class="now-card__next">${next}</div>` : ''}
+    </div>`;
+  }
+
+  function updateLive(html) {
+    const block = $('[data-hd-live]');
+    block.hidden = !html;
+    if (block.innerHTML !== html) block.innerHTML = html;
   }
 
   // Group adjacent cancellations, keeping the lesson numbers and every teacher note.
@@ -138,19 +188,19 @@
     $$('[data-hd-toggle]').forEach((button) => button.setAttribute('aria-expanded', String(open)));
   }
 
-  function showPlan(date, today, lessons, now) {
+  function showPlan(date, today, lessons, now, finished) {
     const real = lessons.filter((x) => x.type !== 'cancelled');
     const changed = lessons.filter((x) => x.type !== 'normal');
     const bounds = core.dayBounds(lessons, date);
     const moment = core.sameDay(date, today) ? core.classMoment(lessons, now, date) : null;
-    const focus = moment ? moment.current || moment.next : real[0];
+    updateLive(liveMarkup(moment, date, real[0], today, finished, now));
     const summary = real.length ? `${count(real.length, 'урок', 'урока', 'уроков')} · до ${bounds.now.end}` : 'Уроков нет';
     const shifts = [];
     if (bounds.startChanged) shifts.push(`К ${bounds.now.start} вместо ${bounds.usual.start}`);
     if (bounds.endChanged) shifts.push(`До ${bounds.now.end} вместо ${bounds.usual.end}`);
     const effect = shifts.map((s) => `<span class="hd-impact">${esc(s)}</span>`).join('');
     $('[data-hd-summary]').innerHTML = effect + `<span>${esc(summary)}</span>`;
-    const list = real.map((x) => lessonRow(x, x === focus, moment, date)).join('');
+    const list = real.map((x) => lessonRow(x, moment, date)).join('');
     const empty = bounds.none ? 'Все уроки отменены' : 'На этот день уроков нет';
     $('[data-hd-plan]').innerHTML = list ? `<ol aria-label="Уроки ${esc(ui.cls)}">${list}</ol>` : `<p class="hd-empty">${empty}</p>`;
     $('.hd-more').hidden = changed.length === 0;
@@ -178,16 +228,19 @@
     const { first, second, firstIsToday } = site.schoolChangeWindow(today);
     const days = [first, second];
     const current = ui.cls ? core.actualDay(rows, edits, first, ui.cls) : [];
-    const after = ui.cls ? (!current.length || core.classMoment(current, now, first).type === 'after') : now >= 14 * 60;
+    const finished = firstIsToday && Boolean(ui.cls) && core.classMoment(current, now, first).type === 'after';
+    const after = ui.cls ? (!current.length || finished) : now >= 14 * 60;
     const index = ui.day ?? (firstIsToday && after ? 1 : 0);
     const date = days[index];
     $$('[data-hd-day-tab]').forEach((button, i) => {
       button.textContent = label(days[i], today);
       button.setAttribute('aria-pressed', String(i === index));
+      button.classList.toggle('is-active', i === index);
     });
     $('[data-hd-date]').textContent = core.fmtDay(date);
     $('[data-hd-short]').hidden = core.bellVariant(date) === core.BELL_BASE;
-    if (ui.cls) showPlan(date, today, index ? core.actualDay(rows, edits, date, ui.cls) : current, now);
+    if (ui.cls) showPlan(date, today, index ? core.actualDay(rows, edits, date, ui.cls) : current, now, finished && index === 1);
+    window.SiteShell?.updateLivePill();
     $('[data-hd-bells]').innerHTML = core.bells(date).map(([start, end], i) =>
       `<span><b>${i + 1}</b>${esc(start)}–${esc(end)}</span>`).join('');
     renderFood(date);
@@ -268,6 +321,11 @@
   site.onSheetsUpdated?.((names) => {
     if ([schedule, changes, 'Звонки', 'Звонки_даты', 'Календарь'].some((n) => names.has(n))) load();
   });
-  setInterval(() => { if (!document.hidden) renderDay(); }, 30000);
+  // Change the countdown at the minute boundary, including the bell itself.
+  function tick() {
+    if (!document.hidden) renderDay();
+    setTimeout(tick, 60000 - Date.now() % 60000 + 50);
+  }
+  tick();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 })();

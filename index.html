@@ -15,7 +15,7 @@
   <link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css?v=26">
   <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="home.css?v=25">
+  <link rel="stylesheet" href="home.css?v=26">
 </head>
 <body>
 <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -23,17 +23,20 @@
 <header class="topbar">
   <div class="container topbar__inner">
     <a class="brand" href="index.html" aria-label="На главную" aria-current="page">
-      <img class="brand__logo" src="assets/icons/logo-128.jpg" alt="" width="40" height="40">
-      <span class="brand__text"><strong>МОУ СОШ № 20</strong><span>Тверь</span></span>
+      <img class="brand__logo" src="assets/icons/logo-128.jpg" alt="" width="44" height="44">
+      <span class="brand__text"><strong>МОУ СОШ № 20</strong><span>г. Тверь · расписание</span></span>
     </a>
     <nav class="topnav" aria-label="Основная навигация">
       <a class="topnav__link" href="schedule.html">Расписание</a>
       <a class="topnav__link" href="schedule.html#changes">Изменения</a>
       <a class="topnav__link" href="staff.html">Учителям</a>
     </nav>
-    <button class="hd-class" type="button" data-hd-pick aria-controls="class-picker" aria-expanded="false" hidden>
-      <span data-hd-current></span><svg class="hd-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-    </button>
+    <div class="topbar__actions">
+      <span class="live-pill" data-live-pill hidden></span>
+      <button class="hd-class" type="button" data-hd-pick aria-controls="class-picker" aria-expanded="false" hidden>
+        <span data-hd-current></span><svg class="hd-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </div>
   </div>
 </header>
 
@@ -58,13 +61,16 @@
         </div>
         <p data-hd-short hidden>Сокращённые уроки</p>
       </div>
-      <div class="hd-tabs" role="group" aria-label="Учебный день">
-        <button type="button" data-hd-day-tab="0">Сегодня</button>
-        <button type="button" data-hd-day-tab="1">Завтра</button>
+      <div class="tabs hd-tabs" role="group" aria-label="Учебный день">
+        <button type="button" class="tab" data-hd-day-tab="0">Сегодня</button>
+        <button type="button" class="tab" data-hd-day-tab="1">Завтра</button>
       </div>
     </div>
     <div class="hd-layout">
-      <section class="hd-panel hd-plan" aria-label="Уроки" data-hd-plan></section>
+      <section class="hd-panel hd-plan" aria-label="Уроки">
+        <div class="hd-live" data-hd-live role="status" aria-atomic="true" hidden></div>
+        <div data-hd-plan></div>
+      </section>
       <aside class="hd-panel hd-update" aria-label="Изменения выбранного класса">
         <button type="button" class="hd-update-head" data-hd-toggle aria-controls="day-changes" aria-expanded="true">
           Изменения <b data-hd-total></b><svg class="hd-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
@@ -132,6 +138,6 @@
 <script src="site-shell.js?v=22"></script>
 <script src="achievements-public.js?v=1"></script>
 <script src="menu-core.js?v=4"></script>
-<script src="home.js?v=27"></script>
+<script src="home.js?v=28"></script>
 </body>
 </html>
