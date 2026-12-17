@@ -4,18 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow,noarchive">
-  <meta name="description" content="Актуальная сетка изменений для учителей МОУ СОШ № 20 г. Твери.">
+  <meta name="description" content="Расписание на день и неделю, замены и сервисы для учителей МОУ СОШ № 20 г. Твери.">
   <meta name="theme-color" content="#15366D">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="СОШ 20">
-  <title>Сетка учителей — МОУ СОШ № 20</title>
+  <title>Учителям — МОУ СОШ № 20</title>
   <link rel="icon" href="assets/icons/favicon-48.png" type="image/png">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest?v=18">
   <link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css?v=26">
+  <link rel="stylesheet" href="site.css?v=27">
+  <link rel="stylesheet" href="staff.css?v=2">
 </head>
 <body>
 <a class="skip-link" href="#main">Перейти к содержанию</a>
@@ -31,133 +32,88 @@
       <a class="topnav__link" href="schedule.html#changes">Изменения</a>
       <a class="topnav__link" href="staff.html" aria-current="page">Учителям</a>
     </nav>
-    <div class="topbar__actions">
-      <span class="live-pill" data-live-pill hidden></span>
-      <a class="btn btn--ghost btn--sm topbar__contact" href="schedule.html#changes">Расписание учеников</a>
-    </div>
+    <div class="topbar__actions"><span class="live-pill" data-live-pill hidden></span></div>
   </div>
 </header>
 
-<main id="main" class="page">
-  <div class="container stack">
-
-    <div class="page-title">
-      <div>
-        <span class="eyebrow">Сотрудникам</span>
-        <h1>Сетка учителей</h1>
-        <p class="lead">Белые клетки — основное расписание. Снятые уроки, новые назначения и смена кабинета отмечены прямо в сетке.</p>
+<main id="main" class="container st">
+  <div class="st-title">
+    <div>
+      <h1>Сетка учителей</h1>
+      <p class="st-caption"><span data-day-title></span><span data-publish-status hidden></span></p>
+    </div>
+    <div class="st-dates no-print">
+      <div class="st-group" role="group" aria-label="Период расписания">
+        <button type="button" data-date="today">Сегодня</button>
+        <button type="button" data-date="tomorrow">Завтра</button>
+        <button type="button" data-view="week">Неделя</button>
       </div>
-      <div class="page-title__actions">
-        <span class="status-line" data-publish-status hidden></span>
+      <label class="st-calendar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-14 4h3m4 0h3"/></svg>
+        <input id="staff-date" type="date" min="2000-01-01" max="2099-12-31" aria-label="Выбрать дату расписания">
+      </label>
+    </div>
+  </div>
+  <p class="st-note" data-date-note hidden></p>
+  <aside class="st-bulletin no-print" aria-label="Объявления для учителей">
+    <button type="button" aria-expanded="false" aria-controls="staff-notices" data-important hidden></button>
+    <div id="staff-notices" class="notices" data-notices data-audience="teachers" hidden></div>
+  </aside>
+  <nav class="st-services no-print" id="staff-services" aria-label="Сервисы для учителя">
+    <a href="analytics/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8zM14 3v5h5m-10 9v-3m3 3v-6m3 6v-4"/></svg><span>Итоги<span class="st-wide"> триместра</span></span></a>
+    <details>
+      <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2a5 5 0 0 0 5 5M17 5h4v2a5 5 0 0 1-5 5M12 14v6m-4 0h8"/></svg><span>Олимпиады<span class="st-wide"> и достижения</span></span></summary>
+      <div><a href="achievements-contests.html">Олимпиады и конкурсы</a><a href="achievements-form.html">Внести достижение</a></div>
+    </details>
+    <a href="help.html"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8M9 10h6m-3 3V7"/></svg><span>Помощь по ИКТ</span></a>
+  </nav>
+
+  <p role="status" data-status>Загружаем расписание…</p>
+  <section class="st-board" data-content hidden aria-label="Расписание учителей">
+    <div class="st-controls no-print" data-controls>
+      <input id="staff-search" type="search" placeholder="Найти учителя" aria-label="Найти учителя" autocomplete="off">
+      <label class="st-only"><input type="checkbox" data-only-changed> Только с изменениями</label>
+      <div class="st-group st-shifts" data-shifts role="group" aria-label="Смена">
+        <button type="button" data-shift="0">1 смена</button>
+        <button type="button" data-shift="1">2 смена</button>
+      </div>
+      <button type="button" data-summary aria-pressed="false">Сводка замен</button>
+    </div>
+    <div class="st-controls st-weekbar" data-weeks hidden>
+      <div class="st-person no-print">
+        <select id="week-teacher" aria-label="Чьё расписание показать на неделю"></select>
+        <div data-week-star></div>
+      </div>
+      <strong data-week-summary></strong>
+      <div class="st-group st-arrows no-print" role="group" aria-label="Выбрать неделю">
+        <button type="button" data-week-shift="-7" aria-label="Предыдущая неделя">←</button>
+        <button type="button" data-week-shift="0">Текущая неделя</button>
+        <button type="button" data-week-shift="7" aria-label="Следующая неделя">→</button>
       </div>
     </div>
-
-    <section class="notices" data-notices data-audience="teachers" hidden aria-label="Объявления для учителей"></section>
-
-    <section class="staff-banner" aria-label="Отчётность классных руководителей">
-      <div>
-        <span class="eyebrow">Классным руководителям</span>
-        <h2>Итоги триместра</h2>
-        <p>Загрузите Excel, проверьте показатели и отправьте отчёт завучу.</p>
-      </div>
-      <a class="btn" href="analytics/">Сдать отчёт за триместр →</a>
-    </section>
-
-    <section class="staff-banner staff-banner--ach" aria-label="Достижения учащихся">
-      <div>
-        <span class="eyebrow">Олимпиады и конкурсы</span>
-        <h2>Олимпиады и достижения</h2>
-        <p>Подайте заявку на конкурс или внесите результат с фото диплома. Вход по личному PIN.</p>
-      </div>
-      <div class="ikt-card__actions">
-        <a class="btn" href="achievements-contests.html">Олимпиады и конкурсы →</a>
-        <a class="btn btn--ghost" href="achievements-form.html">Внести достижение →</a>
-      </div>
-    </section>
-
-    <section class="staff-banner staff-banner--ict" aria-label="Помощь по ИКТ">
-      <div>
-        <span class="eyebrow">Не работает техника?</span>
-        <h2>Помощь по ИКТ</h2>
-        <p>Компьютер, проектор, принтер или вопрос по журналу и программам — оставьте заявку.</p>
-      </div>
-      <a class="btn btn--ghost" href="help.html">Оставить заявку →</a>
-    </section>
-
-    <section class="card staff-controls" aria-label="Параметры сетки">
-      <div class="field">
-        <label for="staff-date">Дата</label>
-        <input class="input" id="staff-date" type="date">
-        <div class="staff-date-actions"><button class="btn btn--ghost btn--sm" type="button" data-date="today">Сегодня</button><button class="btn btn--ghost btn--sm" type="button" data-date="tomorrow">Завтра</button></div>
-      </div>
-      <div class="field">
-        <span class="field__label">Состояние</span>
-        <div class="staff-status" data-status role="status">Загружаем сетку…</div>
-      </div>
-      <div class="field">
-        <label for="staff-search">Найти учителя</label>
-        <input class="input" id="staff-search" type="search" placeholder="Например, Крымская" autocomplete="off">
-      </div>
-      <div class="staff-actions">
-        <button class="btn btn--ghost btn--sm" type="button" data-refresh>Обновить</button>
-        <button class="btn btn--ghost btn--sm" type="button" data-print>Печать</button>
-        <a class="btn btn--ghost btn--sm" href="tv.html" target="_blank" rel="noopener">Экран учительской</a>
-        <a class="btn btn--ghost btn--sm" href="tv-students.html" target="_blank" rel="noopener">Экран для детей</a>
-      </div>
-    </section>
-
-    <details class="staff-personal">
-      <summary>Мои настройки и персональная ссылка</summary>
-      <section class="staff-controls" aria-label="Мои настройки">
-        <div class="field"><label for="staff-my-teacher">Моя фамилия</label><select class="select" id="staff-my-teacher"></select></div>
-        <div class="field"><span class="field__label">Показывать</span><div class="segmented" role="group" aria-label="День или неделя"><button class="segmented__btn" type="button" data-view="day" aria-pressed="true">День</button><button class="segmented__btn" type="button" data-view="week" aria-pressed="false">Моя неделя</button></div></div>
-        <div class="field"><span class="field__label">Изменения на дату</span><div class="staff-metrics" data-staff-stats>Изменений нет</div></div>
-        <div class="staff-actions">
-          <button class="btn btn--ghost btn--sm" type="button" data-my-only>Показать только меня</button>
-          <button class="btn btn--ghost btn--sm" type="button" data-teacher-link>Скопировать мою ссылку</button>
-        </div>
-      </section>
-    </details>
-
-    <div class="staff-legend" aria-label="Обозначения"><strong>Обозначения:</strong><span class="badge">без изменений</span><span class="badge badge--cancelled">отмена</span><span class="badge badge--changed">замена</span><span class="badge badge--room">новый кабинет</span><span class="badge badge--added">добавленный урок</span><span class="badge badge--now">идёт сейчас</span></div>
-
-    <section class="staff-week" data-week hidden aria-label="Моя неделя">
-      <div class="staff-week__head">
-        <div><span class="eyebrow">Моя неделя</span><h2 class="staff-day-title" data-week-title>—</h2></div>
-        <div class="staff-week__tools">
-          <label class="visually-hidden" for="week-teacher">Учитель</label><select class="select" id="week-teacher"></select>
-          <button class="btn btn--ghost btn--sm" type="button" data-week-shift="-7" aria-label="Предыдущая неделя">←</button>
-          <button class="btn btn--ghost btn--sm" type="button" data-week-shift="7" aria-label="Следующая неделя">→</button>
-          <button class="btn btn--ghost btn--sm" type="button" data-print>Печать недели</button>
-          <button class="btn btn--ghost btn--sm" type="button" data-view="day">Сетка дня</button>
-        </div>
-      </div>
-      <div class="staff-metrics staff-week__summary" data-week-summary></div>
-      <div class="staff-week__scroll"><table class="staff-week__table" data-week-table></table></div>
-      <div class="staff-week__list" data-week-list></div>
-    </section>
-
-    <section class="staff-grid-card" aria-label="Сетка учителей">
-      <div class="staff-grid-toolbar">
-        <div class="staff-grid-toolbar__left"><span class="staff-day-title" data-day-title>—</span><label class="toggle"><input type="checkbox" data-only-changed> Только изменённые учителя</label></div>
-        <div class="staff-grid-toolbar__right"><span class="staff-note" data-publish-note></span></div>
-      </div>
-      <div class="staff-grid-scroll"><div class="staff-grid" data-grid></div></div>
-    </section>
-
-    <section class="staff-mobile" aria-label="Уроки учителя">
-      <div class="staff-mobile-head">
-        <div class="field"><label for="teacher-select">Учитель</label><select class="select" id="teacher-select"></select></div>
-        <label class="toggle"><input type="checkbox" data-mobile-only-changed> Только изменённые уроки</label>
-      </div>
-      <div class="teacher-cards" data-teacher-cards></div>
-    </section>
+    <div data-grid-panel>
+      <div data-grid></div>
+    </div>
+    <div data-week hidden>
+      <div class="st-scroll"><table class="st-table" data-week-table></table></div>
+      <div class="st-mobile" data-week-list></div>
+    </div>
+  </section>
+  <div class="st-legend" aria-label="Обозначения">
+    <span class="room">Смена кабинета</span><span class="cancelled">Отмена</span>
+    <span class="changed">Замена</span><span class="added">Новый урок</span>
+  </div>
+  <div class="st-tools no-print">
+    <button type="button" data-my-only hidden>Только мои уроки</button>
+    <button type="button" data-teacher-link hidden>Скопировать ссылку</button>
+    <button type="button" data-print hidden>Печать</button>
+    <button type="button" data-refresh>Обновить</button>
   </div>
 </main>
 
 <footer class="footer">
   <div class="container footer__inner">
-    <span>© <span data-current-year></span> МОУ СОШ № 20 · служебная страница изменений</span>
+    <span>© <span data-current-year></span> МОУ СОШ № 20 · Учителям</span>
     <nav class="footer__links" aria-label="Ссылки">
       <a href="schedule.html">Расписание учеников</a>
       <a href="tv.html">Экран учительской</a>
@@ -172,6 +128,6 @@
 <script src="subject-names.js?v=19"></script>
 <script src="schedule-core.js?v=22"></script>
 <script src="site-shell.js?v=22"></script>
-<script src="staff.js?v=22"></script>
+<script src="staff.js?v=24"></script>
 </body>
 </html>
