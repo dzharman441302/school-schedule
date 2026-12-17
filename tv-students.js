@@ -126,7 +126,7 @@
     if (!x) return `<div class="pb-c k-empty${marks}"></div>`;
     const info = core.cellInfo(x);
     const subject = esc(tv.shortSubject(info.subject));
-    if (info.kind === 'cancelled') return `<div class="pb-c k-cancelled${marks}"><span class="pb-tag"><em>Отменён</em></span><s class="pb-subj" data-fit="20">${subject || 'Урок'}</s><span class="pb-note">урока не будет</span></div>`;
+    if (info.kind === 'cancelled') return `<div class="pb-c k-cancelled${marks}"><span class="pb-tag"><em><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13"/></svg>Отменён</em></span><strong class="pb-subj" data-fit="20">${subject || 'Урок'}</strong></div>`;
     let tag = '';
     if (info.kind === 'room') tag = `<span class="pb-tag"><em>Кабинет</em>${x.base?.room ? `<s>${esc(x.base.room)}</s>` : ''}</span>`;
     else if (info.kind === 'merged') tag = `<span class="pb-tag"><em>Весь класс</em><s>${esc(x.base.room)}</s></span>`;

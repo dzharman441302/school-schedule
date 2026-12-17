@@ -92,7 +92,8 @@ test('changes show as another room, a replacement, a cancelled and an added less
   assert.deepEqual(h.columns(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.match(row, /k-room"><span class="pb-tag"><em>Кабинет<\/em><s>303<\/s><\/span><strong class="pb-subj" data-fit="20">Предмет 3<\/strong><span class="pb-room"><small>каб\.<\/small><b data-fit="16">214/);
   assert.match(row, /k-changed"><span class="pb-tag"><em>Замена<\/em><s>Предмет 4<\/s><\/span><strong class="pb-subj" data-fit="20">Химия/);
-  assert.match(row, /k-cancelled"><span class="pb-tag"><em>Отменён<\/em><\/span><s class="pb-subj" data-fit="20">Предмет 5<\/s><span class="pb-note">урока не будет/);
+  assert.match(row, /k-cancelled"><span class="pb-tag"><em><svg aria-hidden="true"[^>]*>.*?<\/svg>Отменён<\/em><\/span><strong class="pb-subj" data-fit="20">Предмет 5<\/strong><\/div>/);
+  assert.doesNotMatch(row, /урока не будет|<s class="pb-subj"/);
   assert.match(row, /k-added"><span class="pb-tag"><em>Добавлен<\/em><\/span><strong class="pb-subj" data-fit="20">Информатика/);
   assert.match(row, /k-normal"><strong class="pb-subj" data-fit="20">Предмет 6</);
   assert.equal((row.match(/k-cancelled/g) || []).length, 1);

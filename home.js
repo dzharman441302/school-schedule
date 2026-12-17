@@ -1,325 +1,273 @@
 (() => {
   'use strict';
-
-  // Home page: the hero with class chips, the bell ring and the line of the day; «Мой день» of
-  // the chosen class for today or the next school day; the changes tile, MAX bot and bells.
-  // Notices and the publication time are filled in by site-shell.js.
-
-  const site = window.SchoolSite;
-  const core = window.ScheduleCore;
-  const config = window.SCHOOL_CONFIG || {};
-  if (!site || !core) return;
-
-  const esc = site.escapeHtml;
+  const site = window.SchoolSite, core = window.ScheduleCore, config = window.SCHOOL_CONFIG || {};
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
-  const STORE = 'school:selectedClass';
-  const RECENT = 'school:recentClasses';
-  const SHEET_SCHEDULE = config.googleSheets?.sheets?.schedule || 'Расписание';
-  const SHEET_CHANGES = config.googleSheets?.sheets?.changes || 'Изменения';
   const dayBox = $('[data-hd-day]');
-  if (!dayBox) return;
+  if (!site || !core || !dayBox) return;
 
-  let scheduleRows = [], changesRows = [], classes = [], loaded = false, failed = false;
-  const ui = { cls: '', day: null, picking: false };
-
-  /* Remembered class and recently opened classes ------------------- */
-
+  const esc = site.escapeHtml;
+  const STORE = 'school:selectedClass', RECENT = 'school:recentClasses';
+  const sheets = config.googleSheets?.sheets || {};
+  const schedule = sheets.schedule || 'Расписание', changes = sheets.changes || 'Изменения';
+  const mobile = window.matchMedia('(max-width: 679px)');
+  const ui = { cls: '', day: null, picking: false, expanded: null, today: '' };
+  let classes = [], rows = [], edits = [], changesMissing = false;
+  const paths = {
+    swap: 'M4 8h16l-4-4M20 16H4l4 4', cancel: 'M6 6l12 12M6 18 18 6',
+    add: 'M12 5v14M5 12h14', room: 'M4 20h16M6 20V4h12v16M14 12h.2'
+  };
+  const icon = (key) => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[key]}"/></svg>`;
+  const count = (n, ...words) => `${n} ${core.plural(n, ...words)}`;
   const stored = () => site.normalizeClass(site.storageGet(STORE));
-  function recent() {
-    try { return (JSON.parse(site.storageGet(RECENT) || '[]') || []).map(site.normalizeClass).filter((c) => classes.includes(c)); } catch (_) { return []; }
-  }
-  function remember(cls) { site.storageSet(RECENT, JSON.stringify([cls, ...recent().filter((c) => c !== cls)].slice(0, 6))); }
-  function choose(cls) {
-    ui.cls = cls; ui.day = null; ui.picking = false;
-    remember(cls);
-    if (!stored()) site.storageSet(STORE, cls);
-    renderAll();
-  }
+  const recent = () => {
+    try {
+      return JSON.parse(site.storageGet(RECENT) || '[]').map(site.normalizeClass).filter((c) => classes.includes(c));
+    } catch (_) { return []; }
+  };
 
-  /* Dates ----------------------------------------------------------- */
-
-  const today = () => site.getSchoolToday();
-  const weekdayName = (d) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', weekday: 'long' }).format(d);
-  function dayLabel(d) {
-    const t = today();
-    if (core.sameDay(d, t)) return 'Сегодня';
-    if (core.sameDay(d, site.addUtcDays(t, 1))) return 'Завтра';
-    return site.capitalize(weekdayName(d));
-  }
-  // «Мой день» offers today (when it is a school day) and the next school day.
-  function dayChoices() {
-    const w = site.schoolChangeWindow(today());
-    return [w.first, w.second].map((date) => ({ date, label: dayLabel(date) }));
-  }
-  // The day whose changes matter now: today until its lessons end, then the next school day.
-  function changesDay() {
-    const w = site.schoolChangeWindow(today());
-    return w.firstIsToday && core.bellMoment().type === 'after' ? w.second : w.first;
-  }
-  const inDay = (d) => (core.sameDay(d, today()) ? 'сегодня' : dayLabel(d) === 'Завтра' ? 'на завтра' : `на ${weekdayName(d).replace(/а$/, 'у')}`);
-
-  /* Hero: class chips --------------------------------------------- */
-
-  function pickerMarkup() {
-    const groups = new Map();
-    classes.forEach((c) => { const g = (String(c).match(/^\d+/) || ['—'])[0]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
-    return `<div class="hd-picker">${[...groups].map(([g, list]) => `<div class="hd-picker__group" role="group" aria-label="${esc(g)}-е классы"><span class="hd-picker__label">${esc(g)}</span>${list.map((c) => `<button class="hd-chip" type="button" data-hd-class="${esc(c)}" aria-pressed="${String(c === ui.cls)}">${esc(c)}</button>`).join('')}</div>`).join('')}
-      ${ui.cls ? '<div><button class="hd-chip hd-chip--more" type="button" data-hd-pick-cancel>Отмена</button></div>' : '<p class="hd-hint">Класс запомнится на этом устройстве — в следующий раз сайт сразу откроет его день.</p>'}</div>`;
-  }
-
-  function renderClasses() {
-    const box = $('[data-hd-classes]');
-    if (!box) return;
-    if (!classes.length) { box.innerHTML = ''; return; }
-    if (ui.picking || !ui.cls) { box.innerHTML = pickerMarkup(); return; }
-    const mine = stored();
-    const list = [...new Set([mine, ...recent(), ui.cls].filter(Boolean))].slice(0, 6);
-    box.innerHTML = list.map((c) => `<button class="hd-chip" type="button" data-hd-class="${esc(c)}" aria-pressed="${String(c === ui.cls)}"${c === mine ? ' title="Мой класс"' : ''}>${c === mine ? '★ ' : ''}${esc(c)}</button>`).join('') +
-      '<button class="hd-chip hd-chip--more" type="button" data-hd-pick>Все классы</button>';
-  }
-
-  /* Hero: bell ring and line of the day; bells card -------------------- */
-
-  function renderClock() {
-    const t = today(), school = site.isSchoolDay(t), holiday = site.holidayFor(t);
-    const m = school ? core.bellMoment() : { type: 'off' }, now = core.nowMinutes();
-    const dateEl = $('[data-hd-date]');
-    const short = school && core.bellVariant(t) !== core.BELL_BASE;
-    if (dateEl) dateEl.textContent = core.fmtDay(t) + (school ? (short ? ' · сокращённые уроки' : '') : holiday && ![0, 6].includes(t.getUTCDay()) ? ` · ${holiday.title}` : ' · выходной');
-
-    let value = '—', unit = '', title = 'Звонки', sub = '', deg = 0, note = '';
-    if (m.type === 'lesson') {
-      const start = core.toMin(core.bellStart(m.lesson)), end = core.toMin(core.bellEnd(m.lesson));
-      value = String(m.remaining); unit = 'мин'; title = `Идёт ${m.lesson}-й урок`; sub = `до звонка · в ${core.bellEnd(m.lesson)}`;
-      deg = Math.round(360 * (now - start) / (end - start)); note = `звонок в ${core.bellEnd(m.lesson)}`;
-    } else if (m.type === 'break') {
-      const from = core.toMin(core.bellEnd(m.next - 1)), to = core.toMin(core.bellStart(m.next));
-      value = String(m.remaining); unit = 'мин'; title = 'Перемена'; sub = `${m.next}-й урок в ${core.bellStart(m.next)}`;
-      deg = Math.round(360 * (now - from) / Math.max(1, to - from)); note = `${m.next}-й урок в ${core.bellStart(m.next)}`;
-    } else if (m.type === 'before') {
-      const hours = m.remaining >= 100;
-      value = String(hours ? Math.round(m.remaining / 60) : m.remaining); unit = hours ? 'ч' : 'мин'; title = 'До уроков'; sub = `первый урок в ${core.bellStart(1)}`; note = sub;
-    } else {
-      const next = site.nextSchoolDay(t), days = Math.round((next - t) / 86400000);
-      value = m.type === 'after' ? '0' : String(days); unit = m.type === 'after' ? 'мин' : core.plural(days, 'день', 'дня', 'дней');
-      title = m.type === 'after' ? 'Уроки закончились' : holiday && ![0, 6].includes(t.getUTCDay()) ? holiday.title : 'Выходной';
-      sub = `${dayLabel(next).toLowerCase()} — снова в школу`; deg = m.type === 'after' ? 360 : 0;
-      note = m.type === 'after' ? 'уроки на сегодня закончились' : 'сегодня уроков нет';
-    }
-    if (m.type === 'after') value = '—';
-    const ring = $('[data-hd-ring]');
-    if (ring) ring.style.setProperty('--p', `${Math.max(0, Math.min(360, deg))}deg`);
-    const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
-    set('[data-hd-ring-value]', value); set('[data-hd-ring-unit]', m.type === 'after' ? '' : unit);
-    set('[data-hd-now-title]', title); set('[data-hd-now-sub]', sub); set('[data-hd-line-note]', note);
-
-    const line = $('[data-hd-line]');
-    if (line) line.innerHTML = core.bells().map((b, i) => {
-      const n = i + 1, past = school && core.toMin(b[1]) <= now, isNow = m.type === 'lesson' && m.lesson === n;
-      const fill = isNow ? Math.round(100 * (now - core.toMin(b[0])) / (core.toMin(b[1]) - core.toMin(b[0]))) : 0;
-      return `<span class="hd-seg${past ? ' is-past' : ''}${isNow ? ' is-now' : ''}"><span class="hd-seg__bar"><span style="width:${fill}%"></span></span><span class="hd-seg__n">${n}</span></span>`;
-    }).join('');
-
-    const bells = $('[data-hd-bells]');
-    if (bells) bells.innerHTML = core.bells().map((b, i) => {
-      const n = i + 1, past = school && core.toMin(b[1]) <= now && !(m.type === 'lesson' && m.lesson === n), isNow = m.type === 'lesson' && m.lesson === n;
-      return `<div class="hd-bell${isNow ? ' is-now' : past ? ' is-past' : ''}"><span>${n} урок</span><b>${b[0]}–${b[1]}</b></div>`;
-    }).join('');
-    const next = m.type === 'lesson' ? `Следующий звонок — ${core.bellEnd(m.lesson)}` : m.type === 'break' || m.type === 'before' ? `Следующий звонок — ${core.bellStart(m.next)}` : m.type === 'after' ? 'Уроки на сегодня закончились' : 'Сегодня уроков нет';
-    set('[data-hd-bells-next]', short ? `Сокращённые уроки · ${next}` : next); set('[data-hd-bells-text]', short ? `Сегодня сокращённые уроки · ${next}` : next);
-  }
-
-  /* «Мой день» ----------------------------------------------------- */
-
-  function lessonRow(x, isToday, moment, now, date) {
-    const info = core.cellInfo(x);
-    const clock = isToday ? core.lessonClock(x, moment, now, date) : null, current = clock?.state === 'now';
-    const classes = ['hd-lesson', x.type !== 'normal' ? 'is-changed' : '', x.type === 'cancelled' ? 'is-cancelled' : '', current ? 'is-now' : '', clock?.state === 'next' ? 'is-next' : '', clock?.state === 'past' ? 'is-past' : ''].filter(Boolean).join(' ');
-    const badge = current ? 'Сейчас' : info.badge;
-    const room = info.room && x.type !== 'cancelled' ? `<span class="hd-lesson__room"><small>каб.</small>${core.roomMarkup(info.room)}</span>` : '';
-    return `<li class="${classes}"><b class="hd-lesson__n">${x.lesson}</b><span class="hd-lesson__main"><span class="hd-lesson__subj">${esc(info.subject)}</span><span class="hd-lesson__meta">${esc(core.bellRange(x.lesson, date))}</span>${info.old ? `<span class="hd-lesson__was">${esc(info.old)}</span>` : ''}${info.note ? `<span class="hd-lesson__meta">${esc(info.note)}</span>` : ''}${badge ? `<span class="hd-badge">${esc(badge)}</span>` : ''}${core.clockMarkup(clock)}</span>${room}</li>`;
-  }
-
-  // «Приходить к 08:50 — к 2-му уроку (обычно к 08:00)» when the changes move the start or the end of the day.
-  function boundsHtml(lessons, date) {
-    const lines = core.boundsLines(core.dayBounds(lessons, date)), short = core.bellVariant(date) !== core.BELL_BASE;
-    if (!lines.length && !short) return '';
-    return `<div class="hd-bounds" role="note">${short ? '<b>Сокращённые уроки</b>' : ''}${lines.map((x) => `<span>${esc(x)}</span>`).join('')}</div>`;
-  }
-
-  function defaultDay(days, cls) {
-    if (!core.sameDay(days[0].date, today())) return 0;
-    const m = core.classMoment(core.actualDay(scheduleRows, changesRows, days[0].date, cls));
-    return m.type === 'after' || m.type === 'none' ? 1 : 0;
-  }
-
-  function renderDay() {
-    if (failed && !scheduleRows.length) {
-      dayBox.innerHTML = '<div class="hd-head"><h2 class="hd-title">Мой день</h2></div><div class="hd-empty"><strong>Не удалось загрузить расписание.</strong><span>Проверьте подключение к интернету.</span><a class="hd-link" href="schedule.html">Открыть расписание →</a></div>';
-      return;
-    }
-    if (!loaded) return;
-    const cls = ui.cls;
-    if (!cls) {
-      dayBox.innerHTML = '<div class="hd-head"><h2 class="hd-title">Мой день</h2></div><div class="hd-empty"><strong>Выберите класс</strong><span>Нажмите на свой класс в синем блоке — здесь появятся уроки на сегодня и следующий учебный день.</span></div>';
-      return;
-    }
-    const days = dayChoices();
-    if (ui.day === null) ui.day = defaultDay(days, cls);
-    const d = days[ui.day].date, lessons = core.actualDay(scheduleRows, changesRows, d, cls);
-    const isToday = core.sameDay(d, today()), moment = isToday ? core.classMoment(lessons) : null, now = core.nowMinutes();
-    const count = lessons.filter((x) => x.type !== 'cancelled').length, changes = lessons.filter((x) => x.type !== 'normal').length;
-    const mine = stored() === cls;
-    const summary = `${core.fmtDay(d)} · ${count} ${core.plural(count, 'урок', 'урока', 'уроков')}${changes ? ` · ${changes} ${core.plural(changes, 'изменение', 'изменения', 'изменений')}` : ' · без изменений'}`;
-    dayBox.innerHTML = `<div class="hd-head"><h2 class="hd-title">Мой день · ${esc(cls)}</h2>
-        <div class="hd-tabs" role="group" aria-label="День">${days.map((x, i) => `<button class="hd-tab" type="button" data-hd-day-tab="${i}" aria-pressed="${String(i === ui.day)}">${esc(x.label)}</button>`).join('')}</div></div>
-      <div class="hd-day__meta"><span class="hd-sub">${esc(summary)}</span><button class="hd-pin" type="button" data-hd-pin aria-pressed="${String(mine)}">${mine ? '★ Мой класс — откроется сразу' : `☆ Запомнить ${esc(cls)} как мой класс`}</button></div>
-      ${boundsHtml(lessons, d)}${lessons.length ? `<ol class="hd-lessons">${lessons.map((x) => lessonRow(x, isToday, moment, now, d)).join('')}</ol>` : '<div class="hd-empty"><strong>Уроков нет</strong><span>В этот день у класса нет уроков.</span></div>'}
-      <a class="hd-link" href="schedule.html?class=${encodeURIComponent(cls)}">Неделя ${esc(cls)} целиком →</a>`;
-  }
-
-  /* Hero: what is next for the chosen class ---------------------------- */
-
-  const lessonPlace = (info) => `${info.subject}${info.room ? `, каб. ${info.room}` : ''}`;
-  function renderHeroNext() {
-    const el = $('[data-hd-hero-next]');
-    if (!el) return;
-    const cls = ui.cls, t = today();
-    let text = '';
-    if (!loaded || !cls || ui.picking) { el.hidden = true; return; }
-    if (site.isSchoolDay(t)) {
-      const m = core.classMoment(core.actualDay(scheduleRows, changesRows, t, cls));
-      if (m.type === 'lesson') text = `Сейчас у ${cls}: ${lessonPlace(core.cellInfo(m.current))}${m.next ? ` · дальше ${core.cellInfo(m.next).subject} в ${core.bellStart(m.next.lesson)}` : ' · это последний урок'}`;
-      else if (m.type === 'break' || m.type === 'before') text = `${m.type === 'before' ? 'Первый' : 'Следующий'} урок у ${cls} в ${core.bellStart(m.next.lesson)} — ${lessonPlace(core.cellInfo(m.next))}`;
-    }
-    if (!text) {
-      const next = site.isSchoolDay(t) ? site.nextSchoolDay(t) : site.schoolChangeWindow(t).first;
-      const first = core.actualDay(scheduleRows, changesRows, next, cls).find((x) => x.type !== 'cancelled');
-      if (first) text = `${dayLabel(next)} у ${cls} первый урок в ${core.bellStart(first.lesson, next)} — ${lessonPlace(core.cellInfo(first))}`;
-    }
-    el.textContent = text;
-    el.hidden = !text;
-  }
-
-  // The same calendar, cycle and one-day replacements as on both TVs.
-  const food = $('#food');
-  let mealChoice = null, foodDate = '';
-  function renderFood() {
-    if (!food || !window.MenuCore) return;
-    const days = dayChoices();
-    const key = site.dateKey(today());
-    if (foodDate !== key) { mealChoice = null; foodDate = key; }
-    const index = mealChoice ?? (core.sameDay(days[0].date, today()) && core.nowMinutes() >= 14 * 60 ? 1 : 0);
-    const date = days[index].date;
-    const menu = window.MenuCore.menuFor(date);
-    food.hidden = !menu;
-    if (!menu) return;
-    $$('[data-food-day]').forEach((btn, i) => {
-      btn.textContent = days[i].label;
-      btn.setAttribute('aria-pressed', String(i === index));
+  function updateLinks() {
+    const url = ui.cls ? 'schedule.html?class=' + encodeURIComponent(ui.cls) : 'schedule.html';
+    $$('.topnav a[href^="schedule.html"], [data-hd-schedule-link], [data-nav-key="changes"], [data-nav-key="schedule"]').forEach((a) => {
+      a.href = url + a.hash;
     });
-    const meals = menu.meals.map(meal => {
-      const items = meal.items.map(item => `<li><span aria-hidden="true">${esc(item.emoji)}</span>${esc(item.name)}</li>`).join('');
-      return `<div><h3>${esc(meal.name)}</h3><ul>${items}</ul></div>`;
+  }
+
+  function renderPicker() {
+    const picker = $('#class-picker'), button = $('[data-hd-pick]');
+    picker.hidden = !ui.picking && Boolean(ui.cls);
+    button.hidden = !ui.cls;
+    button.setAttribute('aria-expanded', String(ui.picking));
+    button.setAttribute('aria-label', ui.picking ? 'Закрыть выбор класса' : `Класс ${ui.cls}, сменить`);
+    $('[data-hd-current]').textContent = ui.picking ? 'Закрыть' : ui.cls;
+    dayBox.hidden = ui.picking;
+    dayBox.classList.toggle('no-class', !ui.cls);
+    if (picker.hidden) return;
+    const groups = new Map();
+    for (const cls of classes) {
+      const grade = parseInt(cls, 10);
+      if (!groups.has(grade)) groups.set(grade, []);
+      groups.get(grade).push(cls);
+    }
+    const pickerHtml = [...groups].map(([grade, list]) =>
+      `<div class="hd-group" role="group" aria-label="${grade}-е классы">${list.map((c) =>
+        `<button type="button" data-hd-class="${esc(c)}" aria-pressed="${c === ui.cls}">${esc(c)}</button>`).join('')}</div>`
+    ).join('');
+    const grid = $('[data-hd-classes]');
+    if (grid.innerHTML !== pickerHtml) grid.innerHTML = pickerHtml;
+    const mine = stored(), pin = $('[data-hd-pin]');
+    pin.hidden = !ui.cls;
+    pin.setAttribute('aria-pressed', String(mine === ui.cls));
+    pin.textContent = mine === ui.cls ? `★ ${ui.cls} — мой класс · открепить` : `☆ Запомнить ${ui.cls} как мой класс`;
+    $('[data-hd-hint]').textContent = mine && classes.includes(mine)
+      ? `При входе откроется ${mine}.` : 'Класс сохранится на этом устройстве.';
+  }
+
+  function selectClass(cls) {
+    if (!classes.includes(cls)) return;
+    site.storageSet(RECENT, JSON.stringify([cls, ...recent().filter((c) => c !== cls)].slice(0, 6)));
+    if (!classes.includes(stored())) site.storageSet(STORE, cls);
+    Object.assign(ui, { cls, picking: false, day: null, expanded: null });
+    renderPicker();
+    renderDay();
+    updateLinks();
+    $('[data-hd-pick]').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+
+  function label(date, today) {
+    if (core.sameDay(date, today)) return 'Сегодня';
+    if (core.sameDay(date, site.addUtcDays(today, 1))) return 'Завтра';
+    return site.capitalize(new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', weekday: 'long' }).format(date));
+  }
+
+  function lessonRow(x, focus, moment, date) {
+    const info = core.cellInfo(x), time = esc(core.bellRange(x.lesson, date));
+    const split = info.room.includes('/'), long = info.room.length > 7;
+    const room = info.room ? `<span class="hd-room${split ? ' is-pair' : ''}${long ? ' is-long' : ''}"><small>${focus ? split ? 'Кабинеты' : 'Кабинет' : 'каб.'}</small>${core.roomMarkup(info.room)}</span>` : '';
+    const badge = info.badge ? `<span class="hd-kind">${icon(x.type === 'added' ? 'add' : 'swap')}${esc(info.badge)}</span>` : '';
+    const subject = `<strong>${esc(info.subject)}</strong>${badge}`;
+    if (focus) {
+      const now = moment?.type === 'lesson', next = moment?.type === 'break';
+      const when = now ? 'Сейчас · ' : next ? 'Далее · ' : '';
+      return `<li class="hd-focus" data-lesson="${x.lesson}"${now ? ' aria-current="time"' : ''}>
+        <div><div class="hd-clock"><span>${when}${x.lesson}-й урок</span><i></i>${time}</div>${subject}</div>${room}</li>`;
+    }
+    const past = moment && (moment.type === 'after' || x.lesson < (moment.current || moment.next)?.lesson);
+    return `<li class="hd-row${past ? ' is-past' : ''}" data-lesson="${x.lesson}"><span class="hd-n">${x.lesson}</span>
+      <span class="hd-time">${time}</span><div>${subject}</div>${room}</li>`;
+  }
+
+  // Group adjacent cancellations, keeping the lesson numbers and every teacher note.
+  function changeList(changed) {
+    const groups = [];
+    for (const x of changed) {
+      const prev = groups[groups.length - 1];
+      if (x.type === 'cancelled' && prev?.[0].type === 'cancelled' && prev[prev.length - 1].lesson + 1 === x.lesson && !x.note && !prev[0].note) prev.push(x);
+      else groups.push([x]);
+    }
+    return groups.map((group) => {
+      const x = group[0], info = core.cellInfo(x);
+      const off = x.type === 'cancelled', number = `${x.lesson}-й`;
+      let title, text, glyph;
+      if (off) {
+        const last = group[group.length - 1].lesson;
+        title = group.length === 1 ? `${number} урок отменён` : group.length === 2
+          ? `${number} и ${last}-й уроки отменены` : `Отменены уроки с ${x.lesson}-го по ${last}-й`;
+        text = group.map((r) => r.base?.subject).filter(Boolean).join(', ');
+        glyph = 'cancel';
+      } else {
+        title = `${number} урок · ${info.badge.toLowerCase()}`;
+        glyph = x.type === 'added' ? 'add' : x.type === 'room' ? 'room' : 'swap';
+        if (x.type === 'room' || x.type === 'merged') {
+          text = `${info.subject} · каб. ${x.base.room ? x.base.room + ' → ' : ''}${info.room}`;
+        } else {
+          const before = x.base?.subject && x.base.subject !== info.subject ? x.base.subject + ' → ' : '';
+          text = before + core.lessonText(info);
+        }
+      }
+      return `<li class="hd-change${off ? ' is-cancelled' : ''}"><i>${icon(glyph)}</i><div><b>${esc(title)}</b>
+        ${text ? `<p>${esc(text)}</p>` : ''}${info.note ? `<p>${esc(info.note)}</p>` : ''}</div></li>`;
     }).join('');
-    const html = `<p class="hd-sub">${esc(core.fmtDay(date))}</p><div class="hd-food__meals">${meals}</div>`;
+  }
+
+  function setExpanded() {
+    const open = ui.expanded ?? !mobile.matches;
+    $('#day-changes').hidden = !open;
+    $('.hd-update').classList.toggle('is-open', open);
+    $$('[data-hd-toggle]').forEach((button) => button.setAttribute('aria-expanded', String(open)));
+  }
+
+  function showPlan(date, today, lessons, now) {
+    const real = lessons.filter((x) => x.type !== 'cancelled');
+    const changed = lessons.filter((x) => x.type !== 'normal');
+    const bounds = core.dayBounds(lessons, date);
+    const moment = core.sameDay(date, today) ? core.classMoment(lessons, now, date) : null;
+    const focus = moment ? moment.current || moment.next : real[0];
+    const summary = real.length ? `${count(real.length, 'урок', 'урока', 'уроков')} · до ${bounds.now.end}` : 'Уроков нет';
+    const shifts = [];
+    if (bounds.startChanged) shifts.push(`К ${bounds.now.start} вместо ${bounds.usual.start}`);
+    if (bounds.endChanged) shifts.push(`До ${bounds.now.end} вместо ${bounds.usual.end}`);
+    const effect = shifts.map((s) => `<span class="hd-impact">${esc(s)}</span>`).join('');
+    $('[data-hd-summary]').innerHTML = effect + `<span>${esc(summary)}</span>`;
+    const list = real.map((x) => lessonRow(x, x === focus, moment, date)).join('');
+    const empty = bounds.none ? 'Все уроки отменены' : 'На этот день уроков нет';
+    $('[data-hd-plan]').innerHTML = list ? `<ol aria-label="Уроки ${esc(ui.cls)}">${list}</ol>` : `<p class="hd-empty">${empty}</p>`;
+    $('.hd-more').hidden = changed.length === 0;
+    $('[data-hd-count]').textContent = count(changed.length, 'изменение', 'изменения', 'изменений');
+    $('[data-hd-total]').textContent = changesMissing ? '—' : String(changed.length);
+    $('.hd-update').classList.toggle('is-empty', !changed.length);
+    const items = changed.length ? `<ul>${changeList(changed)}</ul>` : `<p>${changesMissing ? 'Изменения недоступны' : 'Уроки по расписанию'}</p>`;
+    $('#day-changes').innerHTML = effect + items;
+    setExpanded();
+  }
+
+  function renderFood(date) {
+    const menu = window.MenuCore?.menuFor(date);
     const box = $('[data-food-meals]');
+    const html = menu?.meals.map((meal) =>
+      `<p><b>${esc(meal.name)}</b>${meal.items.map((item) => esc(item.name)).join(', ')}</p>`
+    ).join('') || '';
     if (box.innerHTML !== html) box.innerHTML = html;
   }
 
-  function loadFood() {
-    if (food && window.MenuCore) window.MenuCore.loadMenuCycle().then(renderFood);
-  }
-
-  /* Changes across the school -------------------------------------- */
-
-  function changeWhat(x) {
-    if (/^отмен/i.test(x.change)) return 'отменён';
-    const p = core.parseLesson(x.change, x.className);
-    return `${p.subject || x.change}${p.room ? `, каб. ${p.room}` : ''}`;
-  }
-
-  // The MAX tile shows the class's real nearest change, never an invented one.
-  function renderBot() {
-    const me = $$('[data-hd-chat-class]'), bubble = $('[data-hd-chat-bot]');
-    if (!bubble) return;
-    const cls = ui.cls;
-    me.forEach((el) => { el.textContent = cls || 'Ваш класс'; });
-    if (!cls || !loaded) { bubble.innerHTML = '<b>Изменения в расписании</b><br>Бот пришлёт их, как только школа опубликует замену.'; return; }
-    const w = site.schoolChangeWindow(today());
-    for (const d of [w.first, w.second]) {
-      const rows = core.changeRowsFor(changesRows, d, cls);
-      if (rows.length) {
-        bubble.innerHTML = `<b>Изменения в расписании · ${esc(cls)}</b><br>${esc(core.fmtDay(d))}<br>${rows.slice(0, 3).map((x) => `<b>${x.lesson} урок</b> — ${esc(changeWhat(x))}`).join('<br>')}`;
-        return;
-      }
-    }
-    bubble.innerHTML = `<b>${esc(cls)}</b><br>Сейчас изменений нет. Как только школа опубликует замену, бот сразу напишет.`;
-  }
-
-  function renderChangesTile() {
-    if (!loaded) return;
-    const d = changesDay(), rows = core.changeRowsFor(changesRows, d);
-    const w = site.schoolChangeWindow(today()), other = core.sameDay(d, w.first) ? w.second : null;
-    const otherRows = other ? core.changeRowsFor(changesRows, other) : [];
-    const classesHit = new Set(rows.map((x) => x.className)).size;
-    const big = $('[data-hd-changes-count]'), text = $('[data-hd-changes-text]'), note = $('[data-hd-changes-note]');
-    if (big) { big.textContent = String(rows.length); big.hidden = false; }
-    if (text) text.textContent = rows.length ? `${inDay(d)} в ${classesHit} ${core.plural(classesHit, 'классе', 'классах', 'классах')}` : `${site.capitalize(inDay(d))} изменений нет`;
-    if (note) { note.hidden = !otherRows.length; note.textContent = otherRows.length ? `${inDay(other)}: ${otherRows.length}` : ''; }
-  }
-
-  function renderAll() {
-    renderClasses();
-    renderDay();
-    renderChangesTile();
-    renderHeroNext();
-    renderBot();
-    const url = ui.cls ? `schedule.html?class=${encodeURIComponent(ui.cls)}` : 'schedule.html';
-    $$('.topnav a[href^="schedule.html"], .hd-tile--changes, [data-hd-schedule-link], [data-nav-key="changes"], [data-nav-key="schedule"]').forEach((link) => {
-      link.href = url + link.hash;
+  function renderDay() {
+    if (!rows.length) return;
+    const today = site.getSchoolToday(), key = site.dateKey(today), now = core.nowMinutes();
+    if (key !== ui.today) Object.assign(ui, { today: key, day: null, expanded: null });
+    const { first, second, firstIsToday } = site.schoolChangeWindow(today);
+    const days = [first, second];
+    const current = ui.cls ? core.actualDay(rows, edits, first, ui.cls) : [];
+    const after = ui.cls ? (!current.length || core.classMoment(current, now, first).type === 'after') : now >= 14 * 60;
+    const index = ui.day ?? (firstIsToday && after ? 1 : 0);
+    const date = days[index];
+    $$('[data-hd-day-tab]').forEach((button, i) => {
+      button.textContent = label(days[i], today);
+      button.setAttribute('aria-pressed', String(i === index));
     });
+    $('[data-hd-date]').textContent = core.fmtDay(date);
+    $('[data-hd-short]').hidden = core.bellVariant(date) === core.BELL_BASE;
+    if (ui.cls) showPlan(date, today, index ? core.actualDay(rows, edits, date, ui.cls) : current, now);
+    $('[data-hd-bells]').innerHTML = core.bells(date).map(([start, end], i) =>
+      `<span><b>${i + 1}</b>${esc(start)}–${esc(end)}</span>`).join('');
+    renderFood(date);
   }
 
-  /* Events and loading ---------------------------------------------- */
+  function openSection() {
+    const id = location.hash.slice(1);
+    if (!['bells', 'food'].includes(id) || !rows.length) return;
+    const section = document.getElementById(id);
+    section.open = true;
+    section.scrollIntoView({ block: 'nearest' });
+  }
 
-  document.addEventListener('click', (e) => {
-    const foodTab = e.target.closest('[data-food-day]');
-    if (foodTab) { mealChoice = Number(foodTab.dataset.foodDay); renderFood(); return; }
-    const pick = e.target.closest('[data-hd-class]');
-    if (pick) { choose(pick.dataset.hdClass); return; }
-    if (e.target.closest('[data-hd-pick]')) { ui.picking = true; renderClasses(); renderHeroNext(); return; }
-    if (e.target.closest('[data-hd-pick-cancel]')) { ui.picking = false; renderClasses(); renderHeroNext(); return; }
-    const tab = e.target.closest('[data-hd-day-tab]');
-    if (tab) { ui.day = Number(tab.dataset.hdDayTab) || 0; renderDay(); return; }
-    if (e.target.closest('[data-hd-pin]')) {
-      if (stored() === ui.cls) site.storageRemove(STORE); else site.storageSet(STORE, ui.cls);
-      renderClasses(); renderDay();
-    }
+  $('[data-hd-pick]').addEventListener('click', () => {
+    ui.picking = !ui.picking;
+    renderPicker();
+    window.scrollTo(0, 0);
+    if (ui.picking) $('[data-hd-class][aria-pressed="true"]')?.focus({ preventScroll: true });
   });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ui.picking) $('[data-hd-pick]').click();
+  });
+  $('[data-hd-classes]').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-hd-class]');
+    if (button) selectClass(button.dataset.hdClass);
+  });
+  $('[data-hd-pin]').addEventListener('click', () => {
+    if (stored() === ui.cls) site.storageRemove(STORE); else site.storageSet(STORE, ui.cls);
+    renderPicker();
+  });
+  $$('[data-hd-day-tab]').forEach((button, i) => button.addEventListener('click', () => {
+    ui.day = i;
+    ui.expanded = null;
+    renderDay();
+  }));
+  $$('[data-hd-toggle]').forEach((button) => button.addEventListener('click', () => {
+    ui.expanded = $('#day-changes').hidden;
+    setExpanded();
+  }));
+  mobile.addEventListener('change', () => { ui.expanded = null; setExpanded(); });
+  window.addEventListener('hashchange', openSection);
 
   const maxLink = site.safeUrl(config.links?.maxBot);
-  if (maxLink) $$('[data-max-link]').forEach((a) => { a.href = maxLink; });
+  if (maxLink) $('[data-max-link]').href = maxLink;
 
   async function load() {
-    classes = [...new Set((Array.isArray(config.classes) ? config.classes : []).map(site.normalizeClass).filter(Boolean))].sort(core.classCollator.compare);
-    const [sr, cr] = await Promise.allSettled([site.loadSheet(SHEET_SCHEDULE), site.loadSheet(SHEET_CHANGES, { optional: true }), site.loadCalendar(), core.loadBells()]);
-    failed = sr.status === 'rejected';
-    if (!failed) { scheduleRows = sr.value; const derived = core.deriveClasses(scheduleRows); if (derived.length) classes = derived; }
-    if (cr.status === 'fulfilled') changesRows = cr.value;
-    loaded = !failed || !!scheduleRows.length;
-    if (!ui.cls || !classes.includes(ui.cls)) ui.cls = [stored(), ...recent()].find((c) => c && classes.includes(c)) || '';
-    renderClock();
-    renderAll();
-    loadFood();
+    const [sr, cr] = await Promise.allSettled([
+      site.loadSheet(schedule), site.loadSheet(changes, { optional: true }), site.loadCalendar(), core.loadBells()
+    ]);
+    const firstLoad = !rows.length;
+    const status = $('[data-hd-status]');
+    if (sr.status === 'fulfilled' && sr.value?.length) rows = sr.value;
+    if (!rows.length) {
+      status.hidden = false;
+      status.innerHTML = 'Не удалось загрузить расписание. <button type="button">Повторить</button>';
+      status.querySelector('button').onclick = load;
+      return;
+    }
+    changesMissing = cr.status !== 'fulfilled' || site.getSheetMeta(changes)?.source === 'error';
+    if (!changesMissing) edits = cr.value;
+    const stale = sr.status === 'rejected' || [schedule, changes].some((name) => site.getSheetMeta(name)?.stale);
+    status.hidden = !changesMissing && !stale;
+    status.textContent = changesMissing ? 'Не удалось обновить изменения. Возможны расхождения с расписанием.' : stale ? 'Нет связи. Показаны сохранённые данные.' : '';
+    classes = core.deriveClasses(rows);
+    if (!classes.length) classes = (config.classes || []).map(site.normalizeClass).filter(Boolean).sort(core.classCollator.compare);
+    if (!classes.includes(ui.cls)) {
+      ui.cls = [stored(), ...recent()].find((c) => classes.includes(c)) || '';
+      ui.picking = false;
+    }
+    renderPicker();
+    renderDay();
+    updateLinks();
+    if (firstLoad) openSection();
+    window.MenuCore?.loadMenuCycle().then(renderDay).catch(() => {});
   }
 
-  renderClock();
   load();
-  site.onSheetsUpdated?.((names) => { if ([SHEET_SCHEDULE, SHEET_CHANGES, 'Звонки', 'Звонки_даты', 'Календарь'].some((n) => names.has(n))) load(); });
-  setInterval(renderClock, 20000);
-  setInterval(() => { if (loaded) renderDay(); }, 30000); // the progress of the lesson on now
-  setInterval(() => { if (loaded) { renderChangesTile(); renderHeroNext(); } loadFood(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+  site.onSheetsUpdated?.((names) => {
+    if ([schedule, changes, 'Звонки', 'Звонки_даты', 'Календарь'].some((n) => names.has(n))) load();
+  });
+  setInterval(() => { if (!document.hidden) renderDay(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 })();
