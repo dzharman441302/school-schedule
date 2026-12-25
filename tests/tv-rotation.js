@@ -1,6 +1,6 @@
 'use strict';
-// Staff room TV (tv.js): 10 teachers per page in alphabetical order, pages turn
-// every 20 s, minute refreshes and lesson bells never restart or reorder the cycle.
+// Optional large-font staff TV (?view=paged): 10 teachers per page in alphabetical
+// order, pages turn every 20 s. The default full-day grid is tested separately.
 const assert = require('node:assert/strict');
 const { startScreen, runTests } = require('./tv-harness');
 
@@ -12,7 +12,7 @@ const rows = (teachers, lesson = 12) => [HEAD, ...teachers.map((t) => [t, lesson
 
 async function staff(teachers, options = {}) {
   const sheets = { 'Учителя': options.rows || rows(teachers), 'Учителя_сайт': options.changes || [CHANGES_HEAD] };
-  const screen = await startScreen('tv.js', { sheets, epoch: options.epoch || MONDAY });
+  const screen = await startScreen('tv.js', { sheets, epoch: options.epoch || MONDAY, search: '?view=paged' });
   return {
     ...screen,
     names: () => [...screen.board().matchAll(/data-teacher="([^"]*)"/g)].map((m) => m[1]),
@@ -180,7 +180,7 @@ test('a day off shows the next school day instead of an empty grid', async () =>
 const at = (hhmm, date = '2026-11-18') => { const [h, m] = hhmm.split(':').map(Number); const [y, mo, d] = date.split('-').map(Number); return new Date(Date.UTC(y, mo - 1, d, h - 3, m)).toISOString(); };
 async function staffToday(teachers, time, options = {}) {
   const sheets = { 'Учителя': options.rows || rows(teachers), 'Учителя_сайт': options.changes || [CHANGES_HEAD], 'Дежурство': [['Неделя с', 'Неделя по', 'Смена', 'Классы'], ['16.11.2026', '20.11.2026', '1', '6К, 4Б'], ['16.11.2026', '20.11.2026', '2', '8Г, 3Г']], ...(options.extra || {}) };
-  const screen = await startScreen('tv.js', { sheets, epoch: at(time, options.date), search: options.search || '', before: ['tv-today.js'], fetchMore: options.fetchMore });
+  const screen = await startScreen('tv.js', { sheets, epoch: at(time, options.date), search: options.search ? options.search + '&view=paged' : '?view=paged', before: ['tv-today.js'], fetchMore: options.fetchMore });
   const today = () => /data-slide="today"/.test(screen.board());
   return { ...screen, sheets, today, names: () => [...screen.board().matchAll(/data-teacher="([^"]*)"/g)].map((m) => m[1]), chips: () => [...screen.html('pager').matchAll(/<span class="tv-chip[^"]*">([^<]*)</g)].map((m) => m[1]), seen: () => (today() ? 'Сегодня' : [...screen.board().matchAll(/data-teacher="([^"]*)"/g)][0]?.[1]) };
 }

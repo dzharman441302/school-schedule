@@ -1,9 +1,8 @@
 // ТВ в учительской: сетка «учитель × урок» на сегодня во всю ширину экрана.
-// На странице 10 учителей по алфавиту, страницы сменяются каждые 20 секунд;
-// снятые, добавленные уроки и смена кабинета отмечены цветом прямо в сетке.
-// Слайд «Сегодня» в учительском варианте (tv-today.js, 20 с): после каждого полного круга
-// страниц сетки; если страница одна, до 08:00 и после уроков 2-й смены — через раз; когда
-// сетки нет — только он. ?slide=today — только он (&time=, &date= — превью любого момента).
+// По умолчанию весь учебный день: все учителя и 12 уроков без перелистывания.
+// Снятые, добавленные уроки, замены и смена кабинета отмечены цветом; прошедшие уроки приглушены.
+// После уроков и в выходной — слайд «Сегодня»; ?slide=today оставляет только этот слайд.
+// ?view=paged сохраняет прежний режим на 10 учителей для ТВ, где нужен особенно крупный шрифт.
 (() => {
   'use strict';
   const site = window.SchoolSite, tv = window.TvCore;
@@ -27,7 +26,9 @@
   let baseRows = [], changeRows = [], studentRows = [], studentChanges = [], view = null, lastKey = '', loaded = false, loading = false;
   const TODAY_KEY = 'today';
   const isToday = (key) => String(key || '').startsWith(TODAY_KEY);
-  const onlyToday = new URLSearchParams(location.search).get('slide') === 'today';
+  const params = new URLSearchParams(location.search);
+  const onlyToday = params.get('slide') === 'today';
+  const fullMode = !onlyToday && params.get('view') !== 'paged';
   const todaySlide = window.TvToday ? window.TvToday.create({ audience: 'teachers' }) : null;
   let olympiadPage = 0, olympiadsShown = false;
   // Keys are teacher names, ten to a page, so a refresh keeps the place in the list. The slide is
@@ -141,11 +142,11 @@
     const ti = Math.max(0, hs.findIndex((h) => /фио|учитель/.test(h))), li = Math.max(1, hs.findIndex((h) => /урок/.test(h)));
     if (di < 0) return null;
     for (const row of hasHeader ? rows.slice(1) : rows) {
-      const teacher = slot(row[ti]), n = Number(String(row[li] || '').match(/\d+/)?.[0] || 0);
+      const teacherName = String(row[ti] || '').trim(), teacher = slot(teacherName), n = Number(String(row[li] || '').match(/\d+/)?.[0] || 0);
       if (!teacher || n !== lesson) continue;
       const item = parseBaseCell(row[di]);
       if (!out.has(teacher)) out.set(teacher, []);
-      if (item) out.get(teacher).push({...item, status: 'normal', published: false});
+      if (item) out.get(teacher).push({...item, teacher: teacherName, status: 'normal', published: false});
     }
     return out;
   }
@@ -156,8 +157,9 @@
       if (normalizeDate(row[0]) !== iso || Number(row[2]) !== lesson || !slot(row[1])) continue;
       const teacher = slot(row[1]), rawStatus = String(row[6] || 'normal').trim().toLowerCase();
       const entry = {
+        teacher: String(row[1] || '').trim(),
         cls: String(row[3] || '').trim(), subj: fullSubject(row[4]), room: String(row[5] || '').trim(),
-        oldCls: String(row[7] || '').trim(), oldRoom: String(row[9] || '').trim(),
+        oldCls: String(row[7] || '').trim(), oldSubj: fullSubject(row[8]), oldRoom: String(row[9] || '').trim(),
         status: rawStatus === 'normal' ? 'normal' : changeType(rawStatus), published: true
       };
       if (!out.has(teacher)) out.set(teacher, []);
@@ -309,7 +311,126 @@
     });
   }
 
+  // Read every effective teacher × lesson slot, including cancellations and
+  // duplicate/split-group assignments. The teacher map groups name variants
+  // but stores an array, so simultaneous classes are never overwritten.
+  const dayLessons = Array.from({ length: MAX_COLS }, (_, i) => i + 1);
+  const hasAssignment = (entry) => entry.status === 'cancelled'
+    ? Boolean(entry.oldCls || entry.oldRoom || entry.oldSubj || entry.cls || entry.subj || entry.room)
+    : isActive(entry);
+
+  function gridEntries(base, published) {
+    const entries = [];
+    for (const teacher of new Set([...base.keys(), ...published.keys()])) {
+      const previous = (base.get(teacher) || []).slice(), next = published.get(teacher);
+      if (!next) { entries.push(...previous); continue; }
+      // A published empty normal row is authoritative, not a missing change.
+      if (next.length === 1 && next[0].status === 'normal' && !hasAssignment(next[0])) continue;
+      const remaining = previous.slice();
+      for (const item of next) {
+        const oldClasses = lessonClasses(item.oldCls || item.cls);
+        const oldRoom = item.oldRoom || (item.status === 'normal' ? item.room : '');
+        const matching = remaining.findIndex((p) => oldClasses.length &&
+          lessonClasses(p.cls).some((c) => oldClasses.includes(c)) &&
+          (!oldRoom || String(p.room).replace(/\s/g,'') === String(oldRoom).replace(/\s/g,'')));
+        // A single changed/cancelled published record replaces the single base
+        // assignment even if a legacy record omitted the old class or room.
+        const index = matching >= 0 ? matching :
+          item.status !== 'added' && remaining.length === 1 && previous.length === 1 ? 0 : -1;
+        const old = index >= 0 ? remaining.splice(index, 1)[0] : null;
+        entries.push(item.status === 'cancelled' && old
+          ? {...item, oldCls: item.oldCls || old.cls, oldRoom: item.oldRoom || old.room, oldSubj: item.oldSubj || old.subj}
+          : item);
+      }
+      // A partial publication may have changed just one of several records for
+      // the same teacher and time. Retain the unmatched active groups.
+      entries.push(...remaining);
+    }
+    return entries;
+  }
+
+  function fullDayTeachers(m) {
+    const iso = m.date.toISOString().slice(0, 10), day = DAY_CODES[m.date.getUTCDay()];
+    const map = new Map();
+    for (const n of dayLessons) {
+      const base = readTeacherSlots(baseRows, day, n) || new Map();
+      const published = publishedSlots(changeRows, iso, n);
+      for (const entry of gridEntries(base, published).filter(hasAssignment)) {
+        const key = slot(entry.teacher);
+        if (!key) continue;
+        if (!map.has(key)) map.set(key, {teacher: entry.teacher, lessons: new Map()});
+        const list = map.get(key).lessons;
+        if (!list.has(n)) list.set(n, []);
+        // Repeated identical rows in a published sheet should not duplicate
+        // a class; distinguish different rooms, subjects or change statuses.
+        const signature = (x) => [x.cls,x.subj,x.room,x.status,x.oldCls,x.oldRoom,x.oldSubj].join('|');
+        if (!list.get(n).some((x) => signature(x) === signature(entry))) list.get(n).push(entry);
+      }
+    }
+    return [...map.values()].sort((a,b) => collator.compare(a.teacher,b.teacher));
+  }
+
+  function rebuildFull(m,s) {
+    const teachers = fullDayTeachers(m);
+    if (!teachers.length) return false; // keep the existing empty/Today behavior
+    const iso = m.date.toISOString().slice(0,10), names = teachers.map((x) => x.teacher);
+    view = {m,s,iso,fullGrid:true,cols:dayLessons,names,teachers:new Map(teachers.map((x) => [x.teacher,x.lessons])),keys:['full-grid']};
+    rotation.setKeys(view.keys); // a single key means no page timer
+    return true;
+  }
+
+  function lessonMark(n,s) {
+    if (s.type === 'lesson') return n === s.lesson ? ' is-now' : n < s.lesson ? ' is-past' : '';
+    if (s.type === 'break') return n === s.next ? ' is-next' : n < s.next ? ' is-past' : '';
+    return '';
+  }
+
+  const compactClass = (v) => String(v || '').split(/\s*\+\s*/).join('+');
+  const compactRoom = (v) => String(v || '').trim().replace(/Мастерские/gi,'Маст.').replace(/Мастерская/gi,'Маст.').replace(/спортивный зал/gi,'спортзал').replace(/актовый зал/gi,'акт. зал').replace(/\s*\/\s*/g,'/');
+
+  function fullEntry(item) {
+    const status = item.status || 'normal';
+    if (status === 'cancelled') return `<span class="tg-entry e-cancelled"><s>${esc(compactClass(item.oldCls || item.cls) || '—')}</s><small> · снят</small></span>`;
+    const cls = (status === 'added' ? '+' : '') + (compactClass(item.cls) || '—');
+    const room = compactRoom(item.room);
+    const detail = status === 'room-change' ? `→${room || '—'}` : room;
+    return `<span class="tg-entry e-${status}"><b>${esc(cls)}</b>${detail ? `<small> · ${esc(detail)}</small>` : ''}</span>`;
+  }
+
+  function fullCell(items,n,s) {
+    const marks = lessonMark(n,s);
+    if (!items?.length) return `<span class="tg-c k-empty${marks}" data-lesson="${n}"></span>`;
+    const statuses = [...new Set(items.map((x) => x.status || 'normal'))];
+    const state = statuses.length === 1 ? statuses[0] : 'mixed';
+    const title = items.map((x) => x.status === 'cancelled' ? [x.oldCls || x.cls,x.oldSubj || x.subj,x.oldRoom || x.room,'снят'].filter(Boolean).join(' · ') :
+      [x.cls,x.subj,x.room].filter(Boolean).join(' · ')).join(' / ');
+    return `<span class="tg-c k-${state}${marks}" data-lesson="${n}" title="${esc(title)}"><span class="tg-cell-line" data-fit="6">${items.map(fullEntry).join('<span class="tg-group-sep"> / </span>')}</span></span>`;
+  }
+
+  function fullHead(n,s,date) {
+    const mark = lessonMark(n,s);
+    if (mark === ' is-now' || mark === ' is-next') return `<span class="tg-h${mark}" data-lesson="${n}"><b>${n}</b><em class="tv-pill">${mark === ' is-now' ? 'сейчас' : 'далее'}</em></span>`;
+    return `<span class="tg-h${mark}" data-lesson="${n}"><b>${n}</b><small>${esc(window.ScheduleCore.bellStart(n,date))}</small></span>`;
+  }
+
+  function showFull(m,s) {
+    setTitle('МОУ СОШ № 20','Учительская','');
+    const { names,cols } = view;
+    const font = Math.max(6,Math.min(22,Math.floor(740/names.length-5)));
+    const rows = names.map((name) => {
+      const lessons = view.teachers.get(name);
+      return `<div class="tg-row" data-teacher="${esc(name)}"><span class="tg-name"><span data-fit="6">${esc(name)}</span></span>${cols.map((n) => fullCell(lessons.get(n),n,s)).join('')}</div>`;
+    }).join('');
+    board.innerHTML = `<section class="tv-card tg tg-full" style="--cols:12;--rows:${names.length};--row-font:${font}px"><div class="tg-head"><span class="tv-corner">Учитель</span>${cols.map((n) => fullHead(n,s,m.date)).join('')}</div><div class="tg-rows">${rows}</div></section>`;
+    rotation.sync();
+    tv.renderPager([],0,`Вся сетка · ${names.length} ${window.ScheduleCore.plural(names.length,'учитель','учителя','учителей')} · 12 уроков`);
+    document.getElementById('pager').innerHTML = '<span class="tg-legend l-cancelled">снят</span><span class="tg-legend l-room">кабинет</span><span class="tg-legend l-changed">замена</span><span class="tg-legend l-added">добавлен</span>';
+    tv.restartBar(0,false);
+    tv.fitWhenReady(document.getElementById('stage'));
+  }
+
   function rebuild(m = tv.moment(), s = tv.bellState(m)) {
+    if (fullMode && m.schoolDay && ['before','lesson','break'].includes(s.type) && rebuildFull(m,s)) return;
     const iso = m.date.toISOString().slice(0, 10);
     const map = teacherBase(baseRows, DAY_CODES[m.date.getUTCDay()]);
     overlayChanges(map, changeRows, iso);
@@ -369,7 +490,9 @@
   function emptyHtml(m, s) {
     const next = site.capitalize(tv.dayLabel(site.nextSchoolDay(m.date)));
     if (s.type === 'off') return `<section class="tv-empty"><h2>Сегодня выходной</h2><p>Следующий учебный день — ${esc(next)}</p></section>`;
-    if (!baseRows.length) return '<section class="tv-empty"><h2>Расписание загружается</h2><p>Если экран не обновится, проверьте подключение к сети</p></section>';
+    if (!baseRows.length) return loaded && fullMode
+      ? '<section class="tv-empty"><h2>Не удалось загрузить расписание</h2><p>Проверьте подключение к сети. Обновляем данные каждую минуту.</p></section>'
+      : '<section class="tv-empty"><h2>Расписание загружается</h2><p>Если экран не обновится, проверьте подключение к сети</p></section>';
     return `<section class="tv-empty"><h2>Уроки на сегодня закончились</h2><p>Следующий учебный день — ${esc(next)}</p></section>`;
   }
 
@@ -377,8 +500,10 @@
     const { m, s, cols } = view;
     const key = rotation.current()[0];
     const stage = document.getElementById('stage');
+    stage.classList.toggle('is-full-grid', Boolean(view.fullGrid));
     stage.classList.toggle('is-today', isToday(key));
     showRooms(m, s);
+    if (view.fullGrid) return showFull(m,s);
     if (isToday(key)) return showToday(turned, m, s);
     setTitle('МОУ СОШ № 20', 'Учительская', '');
     const names = rotation.current().filter((x) => !isPad(x));
