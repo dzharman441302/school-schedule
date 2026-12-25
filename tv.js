@@ -11,13 +11,20 @@
 
   const ROWS = 10, MAX_COLS = 12, PERIOD = 20000;
   const SHEETS = ['Учителя', 'Учителя_сайт'];
+  const names = window.SCHOOL_CONFIG?.googleSheets?.sheets || {};
+  const ROOM_SHEETS = [names.schedule || 'Расписание', names.changes || 'Изменения'];
+  const TIME_SHEETS = [names.calendar, names.bells || 'Звонки', names.bellDates || 'Звонки_даты'].filter(Boolean);
+  // Same catalogue and lesson restrictions as apps-script/Admin.html; no non-teaching ICT rooms.
+  const ROOMS = ['106','107','108','109','204','205','206','207','208','209','211','301','303','304','305','306','307','308','309','310','402','404','406','407'];
+  const ONLY6 = new Set(['106','108','204','207','208']), ONLY56 = new Set(['107','206']);
+  const roomAllowed = (room, lesson) => ONLY6.has(room) ? lesson === 6 : ONLY56.has(room) ? lesson === 5 || lesson === 6 : true;
   const DAY_CODES = ['ВС', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ'];
   const esc = site.escapeHtml;
   const collator = new Intl.Collator('ru', { sensitivity: 'base' });
   const fullSubject = (v) => (window.SchoolSubjects?.expandSubject ? window.SchoolSubjects.expandSubject(v) : String(v ?? ''));
   const board = document.getElementById('board');
 
-  let baseRows = [], changeRows = [], view = null, lastKey = '';
+  let baseRows = [], changeRows = [], studentRows = [], studentChanges = [], view = null, lastKey = '', loaded = false, loading = false;
   const TODAY_KEY = 'today';
   const isToday = (key) => String(key || '').startsWith(TODAY_KEY);
   const onlyToday = new URLSearchParams(location.search).get('slide') === 'today';
@@ -52,7 +59,7 @@
   function parseBaseCell(v) {
     const s = String(v ?? '').trim();
     if (!s) return null;
-    const p = s.split('|').map((x) => x.trim());
+    const p = s.split(/\r?\n|\|/).map((x) => x.trim());
     if (p.length >= 2) return { cls: p[0] || '', subj: fullSubject(p[1] || ''), room: p.slice(2).join('|').trim() };
     const m = s.match(/^([^·]+?)\s*[·-]\s*([^·]+?)(?:\s*[·-]\s*(.+))?$/);
     return m ? { cls: m[1].trim(), subj: fullSubject(m[2].trim()), room: String(m[3] || '').trim() } : { cls: '', subj: fullSubject(s), room: '' };
@@ -103,6 +110,189 @@
   function hasRealLesson(x) {
     if (x.status === 'cancelled') return false;
     return Boolean(String(x.cls || '').trim() || String(x.subj || '').trim() || String(x.room || '').trim());
+  }
+
+  /* Availability: all assignments, not just the current page. */
+  const lessonClasses = (value) => String(value || '').split(/\s*\+\s*/).map(site.normalizeClass).filter(Boolean);
+  const isWindow = (v) => /^\s*окно\s*$/i.test(String(v || ''));
+  const isActive = (item) => item && item.status !== 'cancelled' && !isWindow(item.cls) && !isWindow(item.subj) &&
+    Boolean(item.cls || item.subj || item.room);
+  const slot = (teacher) => site.normalize(teacher);
+
+  function roomTokens(value) {
+    const raw = String(value || '').trim();
+    if (!raw || /^[-—–?]+$/.test(raw)) return { known: false, numbers: [] };
+    const tokens = raw.split(/[\/,;|\n]+/).flatMap((part) => {
+      const t = part.trim().replace(/^каб(?:инет)?\.?\s*/i, '');
+      return /^\d{3}(?:\s+\d{3})+$/.test(t) ? t.split(/\s+/) : [t];
+    }).filter(Boolean);
+    const numbers = tokens.filter((t) => /^\d{3}$/.test(t));
+    const named = /^(?:(?:спортивный|актовый|спорт)\s*зал|зал|спортзал|мастерские|мастерская|стадион|бассейн)$/i;
+    return { known: Boolean(tokens.length) && tokens.every((t) => /^\d{3}$/.test(t) || named.test(t)), numbers };
+  }
+  // An unspecified physical-education venue is not one of the listed teaching rooms.
+  const nonClassroom = (subject) => /^физическая культура$/i.test(fullSubject(subject));
+
+  function readTeacherSlots(rows, day, lesson) {
+    const out = new Map(), hasHeader = site.looksLikeHeader(rows[0] || [], ['фио', 'урок', 'пн', 'понедельник']);
+    const hs = hasHeader ? rows[0].map(site.normalize) : ['фио','урок','пн','вт','ср','чт','пт'];
+    const days = {ПН:'понедельник', ВТ:'вторник', СР:'среда', ЧТ:'четверг', ПТ:'пятница'};
+    const di = hs.findIndex((h) => h === site.normalize(day) || h === days[day]);
+    const ti = Math.max(0, hs.findIndex((h) => /фио|учитель/.test(h))), li = Math.max(1, hs.findIndex((h) => /урок/.test(h)));
+    if (di < 0) return null;
+    for (const row of hasHeader ? rows.slice(1) : rows) {
+      const teacher = slot(row[ti]), n = Number(String(row[li] || '').match(/\d+/)?.[0] || 0);
+      if (!teacher || n !== lesson) continue;
+      const item = parseBaseCell(row[di]);
+      if (!out.has(teacher)) out.set(teacher, []);
+      if (item) out.get(teacher).push({...item, status: 'normal', published: false});
+    }
+    return out;
+  }
+
+  function publishedSlots(rows, iso, lesson) {
+    const out = new Map();
+    for (const row of rows.slice(1)) {
+      if (normalizeDate(row[0]) !== iso || Number(row[2]) !== lesson || !slot(row[1])) continue;
+      const teacher = slot(row[1]), rawStatus = String(row[6] || 'normal').trim().toLowerCase();
+      const entry = {
+        cls: String(row[3] || '').trim(), subj: fullSubject(row[4]), room: String(row[5] || '').trim(),
+        oldCls: String(row[7] || '').trim(), oldRoom: String(row[9] || '').trim(),
+        status: rawStatus === 'normal' ? 'normal' : changeType(rawStatus), published: true
+      };
+      if (!out.has(teacher)) out.set(teacher, []);
+      out.get(teacher).push(entry);
+    }
+    return out;
+  }
+
+  // Publication stores normal, empty and changed slots. Keep separate simultaneous
+  // assignments in legacy base or partial snapshots rather than lose their rooms.
+  function effectiveTeacherSlots(base, published) {
+    const entries = [];
+    for (const teacher of new Set([...base.keys(), ...published.keys()])) {
+      const previous = base.get(teacher) || [], next = published.get(teacher);
+      if (!next) { entries.push(...previous); continue; }
+      entries.push(...next);
+      if (previous.length <= next.length) continue;
+      const remaining = previous.slice();
+      for (const item of next) {
+        const oldClasses = lessonClasses(item.oldCls || (item.status === 'normal' && item.cls) || '');
+        const oldRoom = item.oldRoom || (item.status === 'normal' && item.room) || '';
+        const i = remaining.findIndex((p) => oldClasses.length && lessonClasses(p.cls).some((c) => oldClasses.includes(c)) &&
+          (!oldRoom || roomTokens(p.room).numbers.join('|') === roomTokens(oldRoom).numbers.join('|')));
+        if (i >= 0) remaining.splice(i, 1);
+      }
+      entries.push(...remaining);
+    }
+    return entries;
+  }
+
+  function availability(m, s) {
+    const lesson = s.type === 'lesson' ? s.lesson : s.type === 'break' ? s.next : 0;
+    if (!lesson) return null;
+    const label = `${s.type === 'break' ? 'Далее · ' : ''}${lesson}-й урок · ${window.ScheduleCore.bellRange(lesson, m.date)}`;
+    const status = (state, message) => ({state, label, message, rooms: []});
+    if (!loaded) return status('waiting', 'Загружаем данные…');
+    const unavailable = [...SHEETS, ...ROOM_SHEETS].some((name) => {
+      const meta = site.getSheetMeta(name);
+      return !meta || meta.stale || ['stale','error','missing'].includes(meta.source) || Date.now() - meta.savedAt > 150000;
+    }) || TIME_SHEETS.some((name) => {
+      const meta = site.getSheetMeta(name);
+      return meta && (meta.stale || ['stale','error'].includes(meta.source));
+    });
+    if (unavailable || baseRows.length < 2 || !changeRows.length || studentRows.length < 2 || !studentChanges.length) {
+      return status('waiting', 'Не удалось проверить занятость');
+    }
+    const iso = m.date.toISOString().slice(0, 10), day = DAY_CODES[m.date.getUTCDay()];
+    const base = readTeacherSlots(baseRows, day, lesson);
+    if (!base) return status('waiting', 'Нет расписания на этот день');
+    const published = publishedSlots(changeRows, iso, lesson);
+    const teacherEntries = effectiveTeacherSlots(base, published);
+    const core = window.ScheduleCore, studentEntries = new Map();
+    const allClasses = new Set([...core.deriveClasses(studentRows), ...core.changeRowsFor(studentChanges, m.date).map((item) => item.className)]);
+    for (const cls of allClasses) {
+      const item = core.actualDay(studentRows, studentChanges, m.date, cls).find((x) => x.lesson === lesson);
+      if (item) studentEntries.set(cls, item);
+    }
+    const occupied = new Set();
+    const publishedClasses = new Set(teacherEntries.filter((e) => e.published).flatMap((e) => [...lessonClasses(e.cls), ...lessonClasses(e.oldCls)]));
+    const checkedAssignments = new Map();
+    const check = (classes, subject) => classes.forEach((cls) => {
+      const key = cls + '|' + site.normalize(subject);
+      checkedAssignments.set(key, (checkedAssignments.get(key) || 0) + 1);
+    });
+    let ambiguous = false, hasLessons = false;
+    const add = (value) => {
+      const parsed = roomTokens(value);
+      parsed.numbers.forEach((room) => occupied.add(room));
+      return parsed.known;
+    };
+
+    for (const entry of teacherEntries.filter(isActive)) {
+      const classes = lessonClasses(entry.cls);
+      // A class-level legacy change supersedes its unmodified teacher-base slot.
+      const applicable = entry.published ? classes : classes.filter((cls) => {
+        const current = studentEntries.get(cls);
+        return !current || current.type === 'normal' || publishedClasses.has(cls);
+      });
+      if (classes.length && !applicable.length) continue;
+      hasLessons = true;
+      if (add(entry.room) || nonClassroom(entry.subj)) {
+        check(applicable, entry.subj);
+        continue;
+      }
+      const fallback = applicable.length > 0 && applicable.every((cls) => {
+        const item = studentEntries.get(cls);
+        if (!item || item.type === 'cancelled') return false;
+        const value = item.newLesson;
+        const parts = value?.parts?.length ? value.parts : [value];
+        const matching = parts.filter((p) => p && (!entry.subj || site.normalize(p.subject) === site.normalize(entry.subj)));
+        return matching.length > 0 && matching.every((p) => add(p.room) || nonClassroom(p.subject));
+      });
+      if (fallback) check(applicable, entry.subj); else ambiguous = true;
+    }
+
+    // Include effective class rooms when there is no teacher publication for that
+    // class, including split groups and classes beyond the current TV page.
+    for (const [cls, item] of studentEntries) {
+      if (item.type === 'cancelled' || (item.type === 'normal' && publishedClasses.has(cls))) continue;
+      const value = item.newLesson;
+      if (!value || isWindow(value.subject)) continue;
+      hasLessons = true;
+      const parts = value.parts?.length ? value.parts : [value];
+      for (const part of parts) {
+        if (!part || isWindow(part.subject)) continue;
+        const subject = site.normalize(part.subject);
+        const matchingParts = parts.filter((p) => p && site.normalize(p.subject) === subject).length;
+        if (!add(part.room) && !nonClassroom(part.subject) && (checkedAssignments.get(cls + '|' + subject) || 0) < matchingParts) ambiguous = true;
+      }
+    }
+    if (ambiguous) return status('waiting', 'Есть уроки без уточнённого кабинета');
+    if (!hasLessons) return status('waiting', 'На этот урок нет занятий');
+    return {state: 'ready', label, rooms: ROOMS.filter((room) => roomAllowed(room, lesson) && !occupied.has(room))};
+  }
+
+  function showRooms(m, s) {
+    const panel = document.getElementById('free-rooms'), stage = document.getElementById('stage');
+    const result = availability(m, s);
+    panel.hidden = !result;
+    stage.classList.toggle('has-room-board', Boolean(result));
+    if (!result) return;
+    const {state, label, message, rooms} = result;
+    const ready = state === 'ready';
+    const groups = new Map();
+    rooms.forEach((room) => {
+      const floor = room[0];
+      if (!groups.has(floor)) groups.set(floor, []);
+      groups.get(floor).push(room);
+    });
+    const details = rooms.length ? [...groups].map(([floor, numbers]) => `<div class="tv-room-floor" style="--room-n:${numbers.length}"><span>${floor} этаж</span><div class="tv-room-cells">${numbers.map((room) => `<b class="tv-room-chip">${room}</b>`).join('')}</div></div>`).join('') :
+      `<p class="tv-room-message">${esc(message || 'Свободных кабинетов нет')}</p>`;
+    panel.classList.toggle('is-unverified', !ready);
+    panel.classList.toggle('is-dense', rooms.length > 13);
+    const html = `<div class="tv-room-intro"><h2><i aria-hidden="true">${ready ? '✓' : '·'}</i>Свободные кабинеты</h2><strong>${esc(label)}</strong><p>По расписанию с изменениями${ready ? ` <span class="tv-room-count">${rooms.length} свободно</span>` : ''}</p></div><div class="tv-room-groups">${details}</div>`;
+    if (panel.innerHTML !== html) panel.innerHTML = html;
   }
 
   // Page labels by surname: «А–Д · Е–Ме · Мо–Ч» (two letters where pages meet on one letter).
@@ -188,6 +378,7 @@
     const key = rotation.current()[0];
     const stage = document.getElementById('stage');
     stage.classList.toggle('is-today', isToday(key));
+    showRooms(m, s);
     if (isToday(key)) return showToday(turned, m, s);
     setTitle('МОУ СОШ № 20', 'Учительская', '');
     const names = rotation.current().filter((x) => !isPad(x));
@@ -260,16 +451,27 @@
       return;
     }
     lastKey = key;
+    showRooms(m, s);
   }
 
   async function load() {
+    if (loading) return;
+    loading = true;
     try {
-      await Promise.all([site.loadCalendar?.(), window.ScheduleCore.loadBells()]);
-      const [b, c] = await Promise.all(SHEETS.map((name) => site.loadSheet(name, { fresh: true, optional: true })));
+      await Promise.all([site.loadCalendar?.({ force: true }), window.ScheduleCore.loadBells({ force: true })]);
+      const [b, c, sr, sc] = await Promise.all([...SHEETS, ...ROOM_SHEETS].map((name) => site.loadSheet(name, { fresh: true, optional: true })));
       baseRows = b || [];
       changeRows = c || [];
+      studentRows = sr || [];
+      studentChanges = sc || [];
     } catch (_) {}
-    rebuild();
+    loaded = true;
+    loading = false;
+    const m = tv.moment(), s = tv.bellState(m);
+    // Bell tables can change at a minute refresh, before the next 5-second tick.
+    tv.renderHeader(m, s);
+    lastKey = tv.stateKey(m, s);
+    rebuild(m, s);
     show(false);
     tv.renderFreshness(SHEETS);
     loadToday();

@@ -9,7 +9,7 @@
   <link rel="icon" href="assets/icons/favicon-48.png" type="image/png">
   <link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="tv.css?v=28">
+  <link rel="stylesheet" href="tv.css?v=29">
 </head>
 <body>
   <div class="tv-stage" id="stage">
@@ -18,6 +18,7 @@
       <div class="tv-tile tv-status"><span id="status-label" data-fit="16">Загрузка…</span><strong id="status-value" data-fit="30"></strong><span class="tv-bar" id="status-bar" hidden><i></i></span></div>
       <div class="tv-tile tv-clock"><b id="time">--:--</b><span id="date"></span></div>
     </header>
+    <section class="tv-room-panel" id="free-rooms" aria-label="Свободные кабинеты" hidden></section>
     <main class="tv-main" id="board">
       <section class="tv-empty"><h2>Загружаем расписание</h2><p>Получаем данные из школьной таблицы</p></section>
     </main>
@@ -38,6 +39,6 @@
   <script src="tv-core.js?v=25"></script>
   <script src="achievements-public.js?v=1"></script>
   <script src="tv-today.js?v=7"></script>
-  <script src="tv.js?v=27"></script>
+  <script src="tv.js?v=28"></script>
 </body>
 </html>

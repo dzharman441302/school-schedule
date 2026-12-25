@@ -55,6 +55,8 @@ jobs:
         run: node tests/menu-core.js
       - name: Staff room grid, alphabetical pages and refresh-safe rotation
         run: node tests/tv-rotation.js
+      - name: Staff TV free classrooms and current/next lesson
+        run: node tests/tv-rooms.js
       - name: Student parallel board, changes, lost connection and the punctuality slide
         run: node tests/tv-students.js
       - name: Today slide and audience-specific blocks
