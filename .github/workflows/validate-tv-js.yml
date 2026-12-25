@@ -55,7 +55,7 @@ jobs:
         run: node tests/menu-core.js
       - name: Staff room grid, alphabetical pages and refresh-safe rotation
         run: node tests/tv-rotation.js
-      - name: Full-day teacher grid without rotation
+      - name: Full-day teacher grid and 50/10 lesson rotation
         run: node tests/tv-full-grid.js
       - name: Staff TV free classrooms and current/next lesson
         run: node tests/tv-rooms.js

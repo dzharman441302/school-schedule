@@ -1,5 +1,5 @@
 // ТВ в учительской: сетка «учитель × урок» на сегодня во всю ширину экрана.
-// По умолчанию весь учебный день: все учителя и 12 уроков без перелистывания.
+// По умолчанию все учителя и 12 уроков: на уроке 50 с сетка, 10 с «Сегодня».
 // Снятые, добавленные уроки, замены и смена кабинета отмечены цветом; прошедшие уроки приглушены.
 // После уроков и в выходной — слайд «Сегодня»; ?slide=today оставляет только этот слайд.
 // ?view=paged сохраняет прежний режим на 10 учителей для ТВ, где нужен особенно крупный шрифт.
@@ -8,7 +8,7 @@
   const site = window.SchoolSite, tv = window.TvCore;
   if (!site || !tv) return;
 
-  const ROWS = 10, MAX_COLS = 12, PERIOD = 20000;
+  const ROWS = 10, MAX_COLS = 12, PERIOD = 20000, FULL_GRID_MS = 50000, FULL_TODAY_MS = 10000;
   const SHEETS = ['Учителя', 'Учителя_сайт'];
   const names = window.SCHOOL_CONFIG?.googleSheets?.sheets || {};
   const ROOM_SHEETS = [names.schedule || 'Расписание', names.changes || 'Изменения'];
@@ -31,6 +31,73 @@
   const fullMode = !onlyToday && params.get('view') !== 'paged';
   const todaySlide = window.TvToday ? window.TvToday.create({ audience: 'teachers' }) : null;
   let olympiadPage = 0, olympiadsShown = false;
+  let todayReady = false, fullLesson = '', fullPhase = 'grid', fullTimer = null, fullDeadline = 0, fullBarChanged = false;
+
+  function stopFullRotation() {
+    if (fullTimer !== null) clearTimeout(fullTimer);
+    fullTimer = null;
+    fullDeadline = 0;
+    fullLesson = '';
+    fullPhase = 'grid';
+    fullBarChanged = true;
+  }
+
+  function fullTodayContent(m, s) {
+    if (!todayReady || !todaySlide?.available(m)) return false;
+    const pages = todaySlide.olympiadPages(m);
+    // Teacher Today is nominally always available. Require at least one real
+    // display block, rather than replacing the schedule with an empty slide.
+    const extra = { olympiads: pages[olympiadPage], olympiadPage, olympiadPageCount: pages.length };
+    return /class="(?:td-card|td-ticker)\b|class="td-middle\b/.test(todaySlide.render(m,s,extra).html);
+  }
+
+  function syncFullRotation(m,s) {
+    if (s.type !== 'lesson' || !fullTodayContent(m,s)) {
+      if (fullLesson || fullTimer !== null) stopFullRotation();
+      return;
+    }
+    const key = tv.stateKey(m,s);
+    if (key === fullLesson && fullTimer !== null) return;
+    stopFullRotation();
+    fullLesson = key;
+    startFullPhase('grid');
+  }
+
+  function startFullPhase(phase) {
+    fullPhase = phase;
+    const duration = phase === 'today' ? FULL_TODAY_MS : FULL_GRID_MS;
+    fullDeadline = Date.now() + duration;
+    fullBarChanged = true;
+    fullTimer = setTimeout(() => {
+      fullTimer = null;
+      const m = tv.moment(), s = tv.bellState(m);
+      if (tv.stateKey(m,s) !== fullLesson || !fullTodayContent(m,s)) {
+        stopFullRotation();
+        rebuild(m,s);
+        lastKey = tv.stateKey(m,s);
+        tv.renderHeader(m,s);
+        show(false);
+        return;
+      }
+      startFullPhase(phase === 'today' ? 'grid' : 'today');
+      rebuild(m,s);
+      show(fullPhase === 'today');
+    }, duration);
+  }
+
+  function fullFooterText() {
+    const seconds = Math.max(0, Math.ceil((fullDeadline - Date.now())/1000));
+    return fullPhase === 'today' ? `Расписание через ${seconds} с` :
+      `Вся сетка · ${view.names.length} ${window.ScheduleCore.plural(view.names.length,'учитель','учителя','учителей')} · 12 уроков${fullTimer !== null ? ` · Мероприятия через ${seconds} с` : ''}`;
+  }
+
+  function fullFooter() {
+    document.getElementById('next-text').textContent = fullFooterText();
+    if (fullBarChanged || fullTimer === null) {
+      tv.restartBar(Math.max(0, fullDeadline-Date.now()),fullTimer !== null);
+      fullBarChanged = false;
+    }
+  }
   // Keys are teacher names, ten to a page, so a refresh keeps the place in the list. The slide is
   // a page of its own: «today:N» and nine «pad:» keys; the last grid page is padded the same way.
   const PAD = 'pad:';
@@ -374,8 +441,15 @@
     const teachers = fullDayTeachers(m);
     if (!teachers.length) return false; // keep the existing empty/Today behavior
     const iso = m.date.toISOString().slice(0,10), names = teachers.map((x) => x.teacher);
-    view = {m,s,iso,fullGrid:true,cols:dayLessons,names,teachers:new Map(teachers.map((x) => [x.teacher,x.lessons])),keys:['full-grid']};
-    rotation.setKeys(view.keys); // a single key means no page timer
+    const olympiadPages = todaySlide?.olympiadPages(m) || [];
+    if (view?.iso !== iso || olympiadPage >= olympiadPages.length) {
+      olympiadPage = 0;
+      olympiadsShown = false;
+    }
+    view = {m,s,iso,fullGrid:true,cols:dayLessons,names,teachers:new Map(teachers.map((x) => [x.teacher,x.lessons])),keys:['full-grid'],olympiadPages};
+    rotation.setKeys(view.keys);
+    rotation.sync(); // legacy page timer is off in full mode
+    syncFullRotation(m,s);
     return true;
   }
 
@@ -425,12 +499,13 @@
     rotation.sync();
     tv.renderPager([],0,`Вся сетка · ${names.length} ${window.ScheduleCore.plural(names.length,'учитель','учителя','учителей')} · 12 уроков`);
     document.getElementById('pager').innerHTML = '<span class="tg-legend l-cancelled">снят</span><span class="tg-legend l-room">кабинет</span><span class="tg-legend l-changed">замена</span><span class="tg-legend l-added">добавлен</span>';
-    tv.restartBar(0,false);
+    fullFooter();
     tv.fitWhenReady(document.getElementById('stage'));
   }
 
   function rebuild(m = tv.moment(), s = tv.bellState(m)) {
     if (fullMode && m.schoolDay && ['before','lesson','break'].includes(s.type) && rebuildFull(m,s)) return;
+    stopFullRotation();
     const iso = m.date.toISOString().slice(0, 10);
     const map = teacherBase(baseRows, DAY_CODES[m.date.getUTCDay()]);
     overlayChanges(map, changeRows, iso);
@@ -500,9 +575,11 @@
     const { m, s, cols } = view;
     const key = rotation.current()[0];
     const stage = document.getElementById('stage');
-    stage.classList.toggle('is-full-grid', Boolean(view.fullGrid));
-    stage.classList.toggle('is-today', isToday(key));
+    const fullToday = view.fullGrid && fullPhase === 'today';
+    stage.classList.toggle('is-full-grid', Boolean(view.fullGrid) && !fullToday);
+    stage.classList.toggle('is-today', fullToday || isToday(key));
     showRooms(m, s);
+    if (fullToday) return showToday(turned,m,s);
     if (view.fullGrid) return showFull(m,s);
     if (isToday(key)) return showToday(turned, m, s);
     setTitle('МОУ СОШ № 20', 'Учительская', '');
@@ -553,6 +630,13 @@
     const { head, html } = todaySlide.render(m, s, { olympiads: olympiadPages[olympiadPage], olympiadPage, olympiadPageCount: olympiadPages.length });
     setTitle(head.kicker, head.title, head.tone);
     board.innerHTML = html;
+    if (view.fullGrid) {
+      tv.renderPager([],0,'');
+      fullFooter();
+      tv.fitWhenReady(document.getElementById('stage'));
+      todaySlide.afterRender(board);
+      return;
+    }
     const pages = rotation.pages();
     const started = rotation.sync();
     const seconds = todaySlide.period / 1000;
@@ -577,6 +661,7 @@
     }
     lastKey = key;
     showRooms(m, s);
+    if (view?.fullGrid && fullTimer !== null) document.getElementById('next-text').textContent = fullFooterText();
   }
 
   async function load() {
@@ -608,12 +693,12 @@
   function loadToday() {
     if (!todaySlide || todayLoading) return;
     todayLoading = true;
-    todaySlide.load({ force: true }).catch(() => {}).then(() => {
+    todaySlide.load({ force: true }).then(() => { todayReady = true; }).catch(() => {}).then(() => {
       todayLoading = false;
       if (!view) return;
       const before = view.keys.join('|');
       rebuild();
-      if (view.keys.join('|') !== before || view.keys.some(isToday)) show(false);
+      if (view.fullGrid || view.keys.join('|') !== before || view.keys.some(isToday)) show(false);
     });
   }
 

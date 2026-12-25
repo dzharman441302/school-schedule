@@ -460,6 +460,7 @@ h1,h2,p{margin:0}
 .tv-stage.is-full-grid .tv-foot{height:32px;gap:16px}
 .tv-stage.is-full-grid .tv-next{order:1;margin-left:0;gap:0}
 .tv-stage.is-full-grid #next-text{font-size:16px}
+.tv-stage.is-full-grid .tv-bar--next{height:5px;width:300px}
 .tv-stage.is-full-grid .tv-pager{order:2;gap:8px}
 .tv-stage.is-full-grid .tg-legend{display:inline-flex;align-items:center;padding:2px 12px;border:1px solid currentColor;border-radius:6px;font-size:14px;font-weight:750;white-space:nowrap}
 .tv-stage.is-full-grid .tg-legend.l-cancelled{background:var(--cancel-bg);color:var(--cancel-ink)}

@@ -20,7 +20,7 @@ async function staff(options={}){
   'Изменения':[CHANGES],
   ...options.extra
  };
- const h=await startScreen('tv.js',{sheets,epoch:options.epoch||at('05:10'),search:options.search||'',before:options.today?['tv-today.js']:[],width:options.width||1920,height:options.height||1080});
+ const h=await startScreen('tv.js',{sheets,epoch:options.epoch||at('05:10'),search:options.search||'',before:options.today?['tv-today.js']:[],globals:options.globals||{},width:options.width||1920,height:options.height||1080});
  return {...h,sheets,names:()=>[...h.board().matchAll(/data-teacher="([^"]*)"/g)].map(m=>m[1]),
   headers:()=>[...(h.board().match(/<div class="tg-head">(.*?)<\/div>/)?.[1]||'').matchAll(/data-lesson="(\d+)"/g)].map(m=>Number(m[1])),
   row:(name)=>h.board().split('<div class="tg-row" data-teacher="'+name+'">')[1]?.split('</div>')[0]||'',
@@ -101,12 +101,63 @@ test('before lessons the full grid shows all periods and no free-room promise',a
  assert.equal(h.names().length,32);assert.equal(h.headers().length,12);
  assert.equal(h.hidden(),true);assert.equal(h.pageTimers(20000),0);
 });
-test('Today is not rotated into the full grid during lessons, but its explicit route still works',async()=>{
+test('full grid and Today alternate 50/10 seconds during lessons, including minute refresh',async()=>{
  const h=await staff({today:true});
- await h.advance(100000);assert.equal(h.names().length,32);assert.doesNotMatch(h.board(),/data-slide="today"/);
- assert.equal(h.pageTimers(20000),0);
+ assert.equal(h.names().length,32);assert.match(h.text('next-text'),/мероприятия через 50 с/i);
+ await h.advance(49999);assert.equal(h.names().length,32);
+ await h.advance(1);assert.match(h.board(),/data-slide="today"/);assert.match(h.text('next-text'),/расписание через 10 с/i);assert.equal(h.hidden(),false);
+ await h.advance(9999);assert.match(h.board(),/data-slide="today"/);
+ await h.advance(1);assert.equal(h.names().length,32);assert.ok(h.fetches('Учителя')>=2);
+ await h.advance(49000);assert.equal(h.names().length,32);
+ await h.advance(1000);assert.match(h.board(),/data-slide="today"/);
+ await h.advance(10000);assert.equal(h.names().length,32);
+});
+test('a late minute refresh during Today does not reset or extend either phase',async()=>{
+ const h=await staff({today:true});
+ await h.advance(58000);h.hold();
+ await h.advance(7000);assert.equal(h.names().length,32);
+ await h.release();await h.advance(44999);assert.equal(h.names().length,32);
+ await h.advance(1);assert.match(h.board(),/data-slide="today"/);
+ await h.advance(10000);assert.equal(h.names().length,32);
+});
+test('at the end of a lesson return immediately to the full grid on the break',async()=>{
+ const h=await staff({today:true,epoch:'2026-09-28T05:39:05Z'});
+ await h.advance(50000);assert.match(h.board(),/data-slide="today"/);
+ await h.advance(5000);assert.equal(h.names().length,32);assert.match(h.text('status-label'),/^Перемена/);
+ await h.advance(60000);assert.equal(h.names().length,32);assert.equal(h.pageTimers(50000),0);
+});
+test('before lessons has no rotation; start a fresh 50 seconds when the bell rings',async()=>{
+ const h=await staff({today:true,epoch:'2026-09-28T04:59:55Z'});
+ assert.equal(h.names().length,32);assert.equal(h.pageTimers(50000),0);
+ await h.advance(5000);assert.equal(h.names().length,32);
+ await h.advance(49999);assert.equal(h.names().length,32);
+ await h.advance(1);assert.match(h.board(),/data-slide="today"/);
+});
+test('explicit Today route remains standalone and legacy paged keeps its duration',async()=>{
  const forced=await staff({today:true,search:'?slide=today'});
- assert.match(forced.board(),/data-slide="today"/);
+ assert.match(forced.board(),/data-slide="today"/);await forced.advance(60000);assert.match(forced.board(),/data-slide="today"/);
+ const paged=await staff({today:true,search:'?view=paged'});
+ assert.equal(paged.names().length,10);assert.equal(paged.pageTimers(20000),1);
+ await paged.advance(20000);assert.equal(paged.names()[0],'Учитель 11');
+});
+test('unavailable Today never interrupts the grid, and a disappearing slide returns immediately',async()=>{
+ let available=false;
+ const mock={load:async()=>{},available:()=>available,olympiadPages:()=>[],period:20000,
+  render:()=>({head:{kicker:'Сегодня',title:'Мероприятия',tone:'day'},html:'<section data-slide="today"><section class="td-card">Событие</section></section>'}),afterRender(){}};
+ const h=await staff({globals:{TvToday:{create:()=>mock}}});
+ await h.advance(60000);assert.equal(h.names().length,32);assert.equal(h.pageTimers(50000),0);
+ available=true;await h.advance(60000);assert.equal(h.names().length,32);
+ await h.advance(50000);assert.match(h.board(),/data-slide="today"/);
+ available=false;await h.advance(10000);assert.equal(h.names().length,32);
+ assert.equal(h.pageTimers(50000),0);
+});
+test('a fresh lesson never inherits elapsed time or the Today phase from the previous one',async()=>{
+ const h=await staff({today:true,epoch:'2026-09-28T05:39:05Z'});
+ await h.advance(55000);assert.equal(h.names().length,32);
+ await h.advance(10*60000);assert.match(h.text('status-label'),/^Идёт 2-й урок/);
+ assert.equal(h.names().length,32);
+ await h.advance(49999);assert.equal(h.names().length,32);
+ await h.advance(1);assert.match(h.board(),/data-slide="today"/);
 });
 test('after lessons and on holidays use existing Today screen, no stale room banner',async()=>{
  const after=await staff({today:true,epoch:at('16:00')});
