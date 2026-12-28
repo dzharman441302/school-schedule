@@ -10,6 +10,7 @@
   <link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="tv.css?v=31">
+  <link rel="stylesheet" href="tv-staff.css?v=2">
 </head>
 <body>
   <div class="tv-stage" id="stage">
@@ -18,7 +19,13 @@
       <div class="tv-tile tv-status"><span id="status-label" data-fit="16">Загрузка…</span><strong id="status-value" data-fit="30"></strong><span class="tv-bar" id="status-bar" hidden><i></i></span></div>
       <div class="tv-tile tv-clock"><b id="time">--:--</b><span id="date"></span></div>
     </header>
-    <section class="tv-room-panel" id="free-rooms" aria-label="Свободные кабинеты" hidden></section>
+    <div class="staff-notices">
+      <section class="tv-room-panel" id="free-rooms" aria-label="Свободные кабинеты" hidden></section>
+      <section id="absences" aria-label="Сегодня отсутствуют" hidden>
+        <div class="abs-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M17 10h6"/></svg>Сегодня отсутствуют <strong id="absent-total"></strong></div>
+        <div id="absent-list"></div>
+      </section>
+    </div>
     <main class="tv-main" id="board">
       <section class="tv-empty"><h2>Загружаем расписание</h2><p>Получаем данные из школьной таблицы</p></section>
     </main>
@@ -39,6 +46,6 @@
   <script src="tv-core.js?v=25"></script>
   <script src="achievements-public.js?v=1"></script>
   <script src="tv-today.js?v=7"></script>
-  <script src="tv.js?v=30"></script>
+  <script src="tv.js?v=32"></script>
 </body>
 </html>

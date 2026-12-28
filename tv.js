@@ -87,6 +87,7 @@
 
   function fullFooterText() {
     const seconds = Math.max(0, Math.ceil((fullDeadline - Date.now())/1000));
+    if (!view.names.length && fullPhase === 'grid') return fullTimer === null ? '' : 'Мероприятия через ' + seconds + ' с';
     return fullPhase === 'today' ? `Расписание через ${seconds} с` :
       `Вся сетка · ${view.names.length} ${window.ScheduleCore.plural(view.names.length,'учитель','учителя','учителей')} · 12 уроков${fullTimer !== null ? ` · Мероприятия через ${seconds} с` : ''}`;
   }
@@ -155,7 +156,7 @@
 
   function changeType(status) {
     const s = String(status || '').toLowerCase();
-    if (/cancel|отмен/.test(s)) return 'cancelled';
+    if (/cancel|отмен|снят/.test(s)) return 'cancelled';
     if (/room|кабин/.test(s)) return 'room-change';
     if (/add|добав/.test(s)) return 'added';
     return 'changed';
@@ -359,7 +360,8 @@
     const details = rooms.length ? [...groups].map(([floor, numbers]) => `<div class="tv-room-floor" style="--room-n:${numbers.length}"><span>${floor} этаж</span><div class="tv-room-cells">${numbers.map((room) => `<b class="tv-room-chip">${room}</b>`).join('')}</div></div>`).join('') :
       `<p class="tv-room-message">${esc(message || 'Свободных кабинетов нет')}</p>`;
     panel.classList.toggle('is-unverified', !ready);
-    panel.classList.toggle('is-dense', rooms.length > 13);
+    panel.classList.toggle('is-dense', rooms.length > (view?.fullGrid ? 11 : 13));
+    panel.classList.toggle('is-packed', rooms.length > 17);
     const html = `<div class="tv-room-intro"><h2><i aria-hidden="true">${ready ? '✓' : '·'}</i>Свободные кабинеты</h2><strong>${esc(label)}</strong><p>По расписанию с изменениями${ready ? ` <span class="tv-room-count">${rooms.length} свободно</span>` : ''}</p></div><div class="tv-room-groups">${details}</div>`;
     if (panel.innerHTML !== html) panel.innerHTML = html;
   }
@@ -437,16 +439,47 @@
     return [...map.values()].sort((a,b) => collator.compare(a.teacher,b.teacher));
   }
 
+  // В полной сетке берём все назначения за дату, включая прошедшие
+  // и параллельные группы. Свободный день сам по себе ничего не означает.
+  const stageRoot = document.getElementById('stage');
+  const absentBox = document.getElementById('absences');
+  const absentList = document.getElementById('absent-list');
+
+  function classifyDay(teachers) {
+    const absent = [], active = [];
+    for (const teacher of teachers) {
+      const entries = [...teacher.lessons.values()].flat();
+      if (entries.length && entries.every(x => x.status === 'cancelled') &&
+          entries.some(x => !isWindow(x.oldCls || x.cls) && !isWindow(x.oldSubj || x.subj))) {
+        absent.push(teacher.teacher);
+      } else active.push(teacher);
+    }
+    return {absent, active};
+  }
+
+  function showAbsences(names) {
+    absentBox.hidden = !names.length;
+    stageRoot.classList.toggle('has-absences', names.length > 0);
+    stageRoot.classList.toggle('many-absences', names.length > 3);
+    document.getElementById('absent-total').textContent = names.length;
+    absentList.innerHTML = names.map(name => '<b data-fit="12">' + esc(name) + '</b>').join('');
+  }
+
   function rebuildFull(m,s) {
-    const teachers = fullDayTeachers(m);
-    if (!teachers.length) return false; // keep the existing empty/Today behavior
+    const day = fullDayTeachers(m);
+    if (!day.length) return false;
+    const verified = baseRows.length > 1 && changeRows.length && SHEETS.every(name => {
+      const meta = site.getSheetMeta(name);
+      return meta && !meta.stale && !['stale','error','missing'].includes(meta.source) && Date.now() - meta.savedAt <= 150000;
+    });
+    const {absent, active:teachers} = verified ? classifyDay(day) : {absent:[], active:day};
     const iso = m.date.toISOString().slice(0,10), names = teachers.map((x) => x.teacher);
     const olympiadPages = todaySlide?.olympiadPages(m) || [];
     if (view?.iso !== iso || olympiadPage >= olympiadPages.length) {
       olympiadPage = 0;
       olympiadsShown = false;
     }
-    view = {m,s,iso,fullGrid:true,cols:dayLessons,names,teachers:new Map(teachers.map((x) => [x.teacher,x.lessons])),keys:['full-grid'],olympiadPages};
+    view = {m,s,iso,absent,fullGrid:true,cols:dayLessons,names,teachers:new Map(teachers.map((x) => [x.teacher,x.lessons])),keys:['full-grid'],olympiadPages};
     rotation.setKeys(view.keys);
     rotation.sync(); // legacy page timer is off in full mode
     syncFullRotation(m,s);
@@ -465,7 +498,7 @@
   function fullEntry(item) {
     const status = item.status || 'normal';
     if (status === 'cancelled') return `<span class="tg-entry e-cancelled"><s>${esc(compactClass(item.oldCls || item.cls) || '—')}</s><small> · снят</small></span>`;
-    const cls = (status === 'added' ? '+' : '') + (compactClass(item.cls) || '—');
+    const cls = (status === 'added' ? '+' : status === 'changed' ? '↻ ' : '') + (compactClass(item.cls) || '—');
     const room = compactRoom(item.room);
     const detail = status === 'room-change' ? `→${room || '—'}` : room;
     return `<span class="tg-entry e-${status}"><b>${esc(cls)}</b>${detail ? `<small> · ${esc(detail)}</small>` : ''}</span>`;
@@ -489,16 +522,27 @@
 
   function showFull(m,s) {
     setTitle('МОУ СОШ № 20','Учительская','');
-    const { names,cols } = view;
-    const font = Math.max(6,Math.min(22,Math.floor(740/names.length-5)));
+    const { names, cols } = view;
+    if (!names.length) {
+      board.innerHTML = '<section class="tv-empty"><h2>Все уроки на сегодня сняты</h2></section>';
+      tv.renderPager([],0,'');
+      fullFooter();
+      tv.fitWhenReady(stageRoot);
+      return;
+    }
+    // Сцена 1920 × 1080. Подбираем размер после разметки верхних плашек.
+    const gap = names.length > 50 ? 1 : names.length > 36 ? 2 : names.length > 24 ? 3 : 5;
+    const available = (board.clientHeight || 850) - 48 - gap * 2;
+    const rowHeight = (available + gap) / names.length - gap;
+    const font = Math.max(6, Math.min(25, Math.floor(rowHeight / 1.09)));
     const rows = names.map((name) => {
       const lessons = view.teachers.get(name);
       return `<div class="tg-row" data-teacher="${esc(name)}"><span class="tg-name"><span data-fit="6">${esc(name)}</span></span>${cols.map((n) => fullCell(lessons.get(n),n,s)).join('')}</div>`;
     }).join('');
-    board.innerHTML = `<section class="tv-card tg tg-full" style="--cols:12;--rows:${names.length};--row-font:${font}px"><div class="tg-head"><span class="tv-corner">Учитель</span>${cols.map((n) => fullHead(n,s,m.date)).join('')}</div><div class="tg-rows">${rows}</div></section>`;
+    board.innerHTML = `<section class="tv-card tg tg-full" style="--cols:12;--rows:${names.length};--row-font:${font}px;--row-gap:${gap}px"><div class="tg-head"><span class="tv-corner">Учитель</span>${cols.map((n) => fullHead(n,s,m.date)).join('')}</div><div class="tg-rows">${rows}</div></section>`;
     rotation.sync();
     tv.renderPager([],0,`Вся сетка · ${names.length} ${window.ScheduleCore.plural(names.length,'учитель','учителя','учителей')} · 12 уроков`);
-    document.getElementById('pager').innerHTML = '<span class="tg-legend l-cancelled">снят</span><span class="tg-legend l-room">кабинет</span><span class="tg-legend l-changed">замена</span><span class="tg-legend l-added">добавлен</span>';
+    document.getElementById('pager').innerHTML = '<span class="tg-legend l-cancelled">снят</span><span class="tg-legend l-room">→ кабинет</span><span class="tg-legend l-changed">↻ замена</span><span class="tg-legend l-added">+ добавлен</span>';
     fullFooter();
     tv.fitWhenReady(document.getElementById('stage'));
   }
@@ -579,6 +623,7 @@
     stage.classList.toggle('is-full-grid', Boolean(view.fullGrid) && !fullToday);
     stage.classList.toggle('is-today', fullToday || isToday(key));
     showRooms(m, s);
+    showAbsences(view.fullGrid && !fullToday ? view.absent : []);
     if (fullToday) return showToday(turned,m,s);
     if (view.fullGrid) return showFull(m,s);
     if (isToday(key)) return showToday(turned, m, s);

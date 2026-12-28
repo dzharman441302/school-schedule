@@ -27,8 +27,8 @@ async function staff(options={}){
   hidden:()=>h.context.document.getElementById('free-rooms').hidden};
 }
 const tests=[];const test=(name,fn)=>tests.push([name,fn]);
-test('32, 37 and 43 teachers fit the model on one page, all twelve periods and no timer',async()=>{
- for(const n of [32,37,43]){
+test('32, 37, 43 and 56 teachers fit the model on one page, all twelve periods and no timer',async()=>{
+ for(const n of [32,37,43,56]){
   const list=teachers(n),h=await staff({base:make(list.slice().reverse())});
   assert.deepEqual(h.names(),list);
   assert.deepEqual(h.headers(),Array.from({length:12},(_,i)=>i+1));
@@ -39,12 +39,29 @@ test('32, 37 and 43 teachers fit the model on one page, all twelve periods and n
   await h.advance(65000);assert.deepEqual(h.names(),list);assert.equal(h.pageTimers(20000),0);
  }
 });
-test('past-only and cancellation-only teachers stay visible, all periods are retained',async()=>{
+test('past lessons stay in the grid, a fully cancelled day moves to the absence notice',async()=>{
  const h=await staff({epoch:at('06:00'),base:[t('А',1,'5А|Рус|304'),t('Б',12,'6Б|Алг|305'),t('В',3,'7А|Рус|306'),t('Г',6,'')],published:[[DATE,'Б',12,'','','','cancelled','6Б','Алг','305']]});
- assert.deepEqual(h.names(),['А','Б','В']);
+ assert.deepEqual(h.names(),['А','В']);
+ assert.match(h.html('absent-list'),/>Б<\/b>/);
+ assert.equal(h.context.document.getElementById('absences').hidden,false);
  assert.match(h.row('А'),/k-normal is-past" data-lesson="1"/);
+ h.sheets['Учителя_сайт'].push([DATE,'Б',6,'7Б','Рус','306','added']);
+ await h.advance(60000);
+ assert.deepEqual(h.names(),['А','Б','В']);
+ assert.equal(h.context.document.getElementById('absences').hidden,true);
  assert.match(h.row('Б'),/k-cancelled" data-lesson="12"/);
  assert.match(h.row('Б'),/6Б<\/s><small> · снят/);
+});
+test('the absence list includes all names once, and stale changes restore the grid',async()=>{
+ const names=teachers(5),published=names.map(name=>[DATE,name,2,'','','','cancelled','6Б','Алг','305']);
+ const h=await staff({base:names.map(name=>t(name,2,'6Б|Алг|305')),published:[...published,published[0]]});
+ assert.match(h.board(),/Все уроки на сегодня сняты/);
+ assert.equal(h.text('absent-total'),5);
+ for(const name of names)assert.ok(h.html('absent-list').includes(name));
+ delete h.sheets['Учителя_сайт'];await h.advance(60000);
+ assert.equal(h.html('absent-list'),'');
+ assert.deepEqual(h.names(),names);
+ assert.match(h.row(names[0]),/k-cancelled/);
 });
 test('bell transition highlights the next column, without removing past lessons',async()=>{
  const list=teachers(37),h=await staff({base:make(list),epoch:at('05:39')});
@@ -58,7 +75,7 @@ test('bell transition highlights the next column, without removing past lessons'
  assert.equal(h.pageTimers(20000),0);
 });
 test('published daily changes and all status colors preserved, base old room not shown as active',async()=>{
- const h=await staff({base:[t('А',1,'5А|Рус|301'),t('Б',1,'5Б|Рус|303'),t('В',1,'5В|Рус|304')],
+ const h=await staff({base:[t('А',1,'5А|Рус|301'),t('А',2,'6А|Рус|301'),t('Б',1,'5Б|Рус|303'),t('В',1,'5В|Рус|304')],
  published:[[DATE,'А',1,'','','','cancelled','5А','Рус','301'],[DATE,'Б',1,'5Б','Рус','305','room','5Б','Рус','303'],[DATE,'В',1,'5В','Лит','306','changed','5В','Рус','304'],[DATE,'Г',1,'5И','Рус','310','added','','','']]});
  assert.match(h.row('А'),/k-cancelled is-now[\s\S]*5А<\/s><small> · снят/);
  assert.match(h.row('Б'),/k-room-change is-now[\s\S]*5Б<\/b><small> · →305/);
