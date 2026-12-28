@@ -261,7 +261,7 @@
   function availability(m, s) {
     const lesson = s.type === 'lesson' ? s.lesson : s.type === 'break' ? s.next : 0;
     if (!lesson) return null;
-    const label = `${s.type === 'break' ? 'Далее · ' : ''}${lesson}-й урок · ${window.ScheduleCore.bellRange(lesson, m.date)}`;
+    const label = `${s.type === 'break' ? 'На ' : ''}${lesson}-й урок · ${window.ScheduleCore.bellRange(lesson, m.date)}`;
     const status = (state, message) => ({state, label, message, rooms: []});
     if (!loaded) return status('waiting', 'Загружаем данные…');
     const unavailable = [...SHEETS, ...ROOM_SHEETS].some((name) => {
@@ -287,15 +287,12 @@
     }
     const occupied = new Set();
     const publishedClasses = new Set(teacherEntries.filter((e) => e.published).flatMap((e) => [...lessonClasses(e.cls), ...lessonClasses(e.oldCls)]));
-    const checkedAssignments = new Map();
-    const check = (classes, subject) => classes.forEach((cls) => {
-      const key = cls + '|' + site.normalize(subject);
-      checkedAssignments.set(key, (checkedAssignments.get(key) || 0) + 1);
-    });
-    let ambiguous = false, hasLessons = false;
-    const add = (value) => {
+    // Учитываем только известные номера. Урок без кабинета (например,
+    // в спортзале) не мешает показывать остальные свободные помещения.
+    let hasLessons = false;
+    const add = value => {
       const parsed = roomTokens(value);
-      parsed.numbers.forEach((room) => occupied.add(room));
+      parsed.numbers.forEach(room => occupied.add(room));
       return parsed.known;
     };
 
@@ -308,19 +305,17 @@
       });
       if (classes.length && !applicable.length) continue;
       hasLessons = true;
-      if (add(entry.room) || nonClassroom(entry.subj)) {
-        check(applicable, entry.subj);
-        continue;
-      }
-      const fallback = applicable.length > 0 && applicable.every((cls) => {
+      if (add(entry.room) || nonClassroom(entry.subj)) continue;
+      // Если в таблице учителя нет номера, проверяем все группы класса.
+      for (const cls of applicable) {
         const item = studentEntries.get(cls);
-        if (!item || item.type === 'cancelled') return false;
+        if (!item || item.type === 'cancelled') continue;
         const value = item.newLesson;
         const parts = value?.parts?.length ? value.parts : [value];
-        const matching = parts.filter((p) => p && (!entry.subj || site.normalize(p.subject) === site.normalize(entry.subj)));
-        return matching.length > 0 && matching.every((p) => add(p.room) || nonClassroom(p.subject));
-      });
-      if (fallback) check(applicable, entry.subj); else ambiguous = true;
+        for (const part of parts) {
+          if (part && (!entry.subj || site.normalize(part.subject) === site.normalize(entry.subj))) add(part.room);
+        }
+      }
     }
 
     // Include effective class rooms when there is no teacher publication for that
@@ -333,12 +328,9 @@
       const parts = value.parts?.length ? value.parts : [value];
       for (const part of parts) {
         if (!part || isWindow(part.subject)) continue;
-        const subject = site.normalize(part.subject);
-        const matchingParts = parts.filter((p) => p && site.normalize(p.subject) === subject).length;
-        if (!add(part.room) && !nonClassroom(part.subject) && (checkedAssignments.get(cls + '|' + subject) || 0) < matchingParts) ambiguous = true;
+        add(part.room);
       }
     }
-    if (ambiguous) return status('waiting', 'Есть уроки без уточнённого кабинета');
     if (!hasLessons) return status('waiting', 'На этот урок нет занятий');
     return {state: 'ready', label, rooms: ROOMS.filter((room) => roomAllowed(room, lesson) && !occupied.has(room))};
   }

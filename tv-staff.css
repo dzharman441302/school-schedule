@@ -189,13 +189,28 @@
   column-gap: calc(2 * var(--half-gap));
   position: relative;
 }
-#stage.is-full-grid .tg-full::after {
+/* Градиент на некоторых ТВ пропадает. Ведём линию от каждого
+   заголовка до края таблицы. Излишек обрезает .tv-card. */
+#stage.is-full-grid .tg-h { position: relative; }
+#stage.is-full-grid .tg-h::before {
   content: "";
   position: absolute;
   pointer-events: none;
-  inset: 0 calc(-1 * var(--half-gap)) 0 calc(var(--teacher-width) + var(--half-gap));
-  background: repeating-linear-gradient(to right, var(--divider) 0 1px, transparent 1px calc(100% / var(--cols)));
-  box-shadow: inset 1px 0 var(--frame);
+  z-index: 1;
+  top: 0;
+  left: -3px;
+  height: 1080px;
+  width: 1px;
+  background: #a1b5cb;
+}
+#stage.is-full-grid .tv-corner + .tg-h::before {
+  background: var(--frame);
+}
+@media (max-width: 1600px), (max-height: 900px) {
+  #stage.is-full-grid .tg-h::before {
+    left: -4px;
+    width: 2px;
+  }
 }
 #stage.is-full-grid .tg-head::after,
 #stage.is-full-grid .tg-row:not(:last-child)::after {
@@ -211,4 +226,7 @@
 #stage.is-full-grid .tg-head::after {
   top: 100%;
   background: var(--frame);
+}
+@media (max-width: 1152px), (max-height: 648px) {
+  #stage.is-full-grid .tg-h::before { width: 3px; }
 }

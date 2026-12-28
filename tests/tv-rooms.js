@@ -70,16 +70,27 @@ test('break displays the next lesson and its different room restrictions', async
   assert.match(h.html(),/5-й урок · 11:40–12:20/);
   ensure(h,['304','106'],['305','107','206']);
   await h.advance(60000);
-  assert.match(h.html(),/Далее · 6-й урок · 12:30–13:10/);
+  assert.match(h.html(),/На 6-й урок · 12:30–13:10/);
   ensure(h,['305'],['304','106','107','206','208']);
 });
-test('missing ordinary room suppresses the panel list; physical education without room is not a teaching room', async () => {
+test('unassigned lessons do not block availability and class rooms are still counted', async () => {
   const h = await staff({teachers:[t('A',1,'5А|Рус|'),t('B',1,'5Б|Ф-РА|')],classes:[c('5А',1,'Рус'),c('5Б',1,'Физическая культура')]});
-  assert.equal(h.rooms().length,0);
-  assert.match(h.html(),/Есть уроки без уточнённого кабинета/);
+  ensure(h,[],['304','305']);
+  assert.doesNotMatch(h.html(),/уточнённого кабинета/);
   h.sheets['Расписание'][1] = c('5А',1,'Рус (304)');
   await h.advance(60000);
   ensure(h,['304'],['305']);
+});
+test('09:30 break shows third-period rooms, ignoring the gym and blank rooms', async () => {
+  const h = await staff({time:'06:29',teachers:[t('A',2,'5А|Рус|304'),t('A',3,'5А|Рус|305'),t('B',3,'5Б|Ф-РА|Спортзал'),t('C',3,'6А|ИЗО|')],
+    classes:[c('5А',2,'Рус (304)'),c('5А',3,'Рус (305)'),c('5Б',3,'Физическая культура'),c('6А',3,'ИЗО')]});
+  ensure(h,['304'],['305']);
+  await h.advance(60000);
+  assert.match(h.html(),/На 3-й урок · 09:45–10:25/);
+  ensure(h,['305'],['304']);
+  await h.advance(15*60000);
+  assert.match(h.html(),/>3-й урок · 09:45–10:25/);
+  ensure(h,['305'],['304']);
 });
 test('the list disappears on stale data, then recovers', async () => {
   const h = await staff(), saved = h.sheets['Учителя'];
