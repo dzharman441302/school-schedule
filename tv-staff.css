@@ -173,3 +173,42 @@
 #stage.is-full-grid .tv-room-message{font-size:23px}
 #stage.is-full-grid .tg-row:nth-child(even) .tg-name{background:#f1f5fb;border-radius:4px}
 #stage.is-full-grid .tg-name span,#stage.is-full-grid .tg-cell-line{line-height:1.09}
+
+/* Линии проходят по центру зазоров, поэтому высота строк не меняется. */
+#stage.is-full-grid .tg-full {
+  --divider: #b7c8db;
+  --frame: #778faa;
+  --teacher-width: 244px;
+  --half-gap: 3px;
+  position: relative;
+  box-shadow: 0 0 0 2px var(--frame);
+}
+#stage.is-full-grid .tg-head,
+#stage.is-full-grid .tg-row {
+  grid-template-columns: var(--teacher-width) repeat(var(--cols), minmax(0, 1fr));
+  column-gap: calc(2 * var(--half-gap));
+  position: relative;
+}
+#stage.is-full-grid .tg-full::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0 calc(-1 * var(--half-gap)) 0 calc(var(--teacher-width) + var(--half-gap));
+  background: repeating-linear-gradient(to right, var(--divider) 0 1px, transparent 1px calc(100% / var(--cols)));
+  box-shadow: inset 1px 0 var(--frame);
+}
+#stage.is-full-grid .tg-head::after,
+#stage.is-full-grid .tg-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  right: 0;
+  height: 1px;
+  top: calc(100% + (var(--row-gap) - 1px) / 2);
+  background: var(--divider);
+}
+#stage.is-full-grid .tg-head::after {
+  top: 100%;
+  background: var(--frame);
+}
