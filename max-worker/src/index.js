@@ -8,7 +8,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ok:true, service:'school20-max-bot', version:'0.5.0'});
+      return json({ok:true, service:'school20-max-bot', version:'0.6.0'});
     }
     if (request.method === 'GET' && url.pathname === '/stats') {
       const stats = await botStats(env, url.searchParams);
@@ -100,7 +100,43 @@ async function home(env,userId,callbackId=''){const subs=await subsOf(env,userId
 async function chooseTeacher(env,userId,callbackId,page=0){const list=await teachers(env),per=8,pages=Math.max(1,Math.ceil(list.length/per));page=Math.max(0,Math.min(Number(page)||0,pages-1));const rows=list.slice(page*per,page*per+per).map((t,j)=>[cb(t.split(' ')[0],`teacher:${page*per+j}`)]),nav=[];if(page>0)nav.push(cb('←',`teacherpage:${page-1}`));nav.push(cb(`${page+1}/${pages}`,`teacherpage:${page}`));if(page<pages-1)nav.push(cb('→',`teacherpage:${page+1}`));rows.push(nav,[cb('Назад','profile')]);return answer(env,callbackId,'**Выберите преподавателя**',rows)}
 async function chooseClass(env,userId,callbackId){const[list,subs]=await Promise.all([classes(env),subsOf(env,userId)]),rows=[];for(let i=0;i<list.length;i+=3)rows.push(list.slice(i,i+3).map((c,j)=>cb(subs.some(s=>s.kind==='class'&&s.value===c)?`${c} ✓`:c,`class:${i+j}`)));rows.push([cb('Назад','profile')]);return answer(env,callbackId,'**Выберите класс**\nЕсли детей несколько, добавьте классы по одному.',rows)}
 function formatStudent(date,cls,rows,onlyChanges=false,bells=null){let text=`**${safeText(cls)} · ${dayLabel(date)}**\n`;const bounds=bells?boundsLines(rows,bells):[];if(bounds.length)text+=bounds.map(x=>`_${safeText(x)}_`).join('\n')+'\n';const use=onlyChanges?rows.filter(x=>x.status!=='normal'):rows;if(!use.length)return text+(onlyChanges?'\nИзменений нет.':'\nУроков нет.');for(const x of use){text+=`\n**${x.lesson}.** ${x.status==='cancelled'?'ОТМЕНА':safeText(x.subject||'')}${x.room?` · каб. ${safeText(x.room)}`:''}`;if(x.note)text+=` _${safeText(x.note)}_`}return text}
-async function showDay(env,userId,callbackId,date,onlyChanges=false){const subs=await subsOf(env,userId);if(!subs.length)return home(env,userId,callbackId);const bells=await bellsFor(env,date),parts=await Promise.all(subs.map(async s=>s.kind==='teacher'?formatTeacher(date,s.value,await teacherDay(env,date,s.value),onlyChanges):formatStudent(date,s.value,await studentDay(env,date,s.value),onlyChanges,bells))),text=`${bells.short?'**Сокращённые уроки**\n\n':''}${parts.join('\n\n')}`,buttons=[[cb('Сегодня','today'),cb('Завтра','tomorrow')],[cb('Меню','home')]];return callbackId?answer(env,callbackId,text,buttons):send(env,userId,text,buttons)}
+async function programmes(env) {
+  const rows=await sheet(env,'Особые_дни',{fresh:true}).catch(()=>[]);
+  return rows.slice(1).filter(r=>r[1]&&r[2]&&r[4]).map(([date,title,text,classes,id,queue])=>({
+    date, title, text, classes:String(classes||'').split(',').filter(Boolean).map(normalizeClass),
+    id:'programme-'+id, toBot:queue===id, audience:'all', level:'important', files:[]
+  }));
+}
+function covers(p,cls) {
+  return !!p && (!p.classes.length || p.classes.includes(normalizeClass(cls||'')));
+}
+function programmeText(p) {
+  return '**'+ruDate(p.date)+' · '+safeText(p.title)+'**\n'+
+    (p.classes.length?safeText(p.classes.join(', '))+'\n':'')+
+    p.text.split(/(\*\*[^*\n]+\*\*)/g).map((s,i)=>i%2?'**'+safeText(s.slice(2,-2))+'**':safeText(s)).join('');
+}
+function programmeFor(p,subs) {
+  return p && subs.some(s=>s.kind==='teacher'||covers(p,s.value));
+}
+async function showDay(env,userId,callbackId,date,onlyChanges=false){
+  const subs=await subsOf(env,userId);
+  if(!subs.length)return home(env,userId,callbackId);
+  const p=(await programmes(env)).find(x=>x.date===date);
+  const active=subs.filter(s=>!covers(p,s.kind==='teacher'?'':s.value));
+  const parts=programmeFor(p,subs)?[programmeText(p)]:[];
+  if(active.length){
+    const bells=await bellsFor(env,date);
+    if(bells.short)parts.push('**Сокращённые уроки**');
+    for(const s of active){
+      if(s.kind==='teacher'){
+        const rows=(await teacherDay(env,date,s.value)).filter(x=>!covers(p,x.className||x.oldClass));
+        if(!p||rows.length)parts.push(formatTeacher(date,s.value,rows,onlyChanges));
+      }else parts.push(formatStudent(date,s.value,await studentDay(env,date,s.value),onlyChanges,bells));
+    }
+  }
+  const text=parts.join('\n\n'),buttons=[[cb('Сегодня','today'),cb('Завтра','tomorrow')],[cb('Меню','home')]];
+  return callbackId?answer(env,callbackId,text,buttons):send(env,userId,text,buttons);
+}
 async function showProfile(env,userId,callbackId,note=''){const[p,subs]=await Promise.all([getProfile(env,userId),subsOf(env,userId)]),lines=subs.length?subs.map(s=>`• ${safeText(subLabel(s))}`).join('\n'):'Пока никого нет.',buttons=[];if(subs.length<MAX_SUBS)buttons.push([cb('+ Класс','add:class'),cb('+ Учитель','add:teacher')]);subs.forEach((s,i)=>buttons.push([cb(`Убрать: ${s.kind==='teacher'?s.value.split(' ')[0]:s.value}`,`del:${i}`)]));buttons.push([cb(p?.notifications?'Уведомления: ВКЛ':'Уведомления: ВЫКЛ','notifications')],[cb('Меню','home')]);return answer(env,callbackId,`${note?`${safeText(note)}\n\n`:''}**Мои подписки**\n${lines}\n\nУведомления приходят по каждому классу и учителю отдельно.`,buttons)}
 // Announcements: sheet «Оповещения» from the panel. ID | Опубликовано | Заголовок | Текст | Тип | Начало |
 // Окончание | Картинка | Файлы JSON | Текст кнопки | Ссылка | Аудитория | Активно | Классы | Рассылка в бот.
@@ -111,7 +147,7 @@ async function noticeRows(env,fresh=false){return noticesFrom(await sheet(env,'�
 function noticeFor(n,subs){if(!subs.length)return n.audience!=='teachers'&&!n.classes.length;const classes=subs.filter(s=>s.kind==='class').map(s=>s.value),forClass=['all','students','children'].includes(n.audience)&&classes.some(c=>!n.classes.length||n.classes.includes(c)),forTeacher=['all','teachers'].includes(n.audience)&&subs.some(s=>s.kind==='teacher');return forClass||forTeacher}
 const levelMark=l=>l==='urgent'?'🔴':l==='important'?'🟠':'🔵';
 function noticeDates(n){if(!n.end||n.end===n.start)return'';return`${ruDate(n.start||n.end).slice(0,5)}–${ruDate(n.end).slice(0,5)}`}
-function noticeMessage(n){const dates=noticeDates(n);return`${levelMark(n.level)} **${safeText(n.title||'Объявление')}**${n.classes.length?`\n_${safeText(n.classes.join(', '))}_`:''}${n.text?`\n\n${safeText(n.text)}`:''}${dates?`\n\n_Действует ${dates}_`:''}`}
+function noticeMessage(n){if(n.date&&n.id.startsWith('programme-'))return programmeText(n);const dates=noticeDates(n);return`${levelMark(n.level)} **${safeText(n.title||'Объявление')}**${n.classes.length?`\n_${safeText(n.classes.join(', '))}_`:''}${n.text?`\n\n${safeText(n.text)}`:''}${dates?`\n\n_Действует ${dates}_`:''}`}
 function noticeButtons(n){const rows=[];if(n.url)rows.push([link(n.buttonText||'Подробнее',n.url)]);n.files.slice(0,3).forEach(f=>rows.push([link(String(f.name||'Файл').slice(0,40),f.url)]));rows.push([cb('Все объявления','notices'),cb('Меню','home')]);return rows}
 const NOTICE_PAGE=5;
 // «Объявления»: every active notice that concerns the user, five per page; each opens in full.
@@ -153,14 +189,18 @@ function studentLine(x,base=[]){const p=parseStudent(x.change),cancel=/^отме
 function teacherEditLabel(e,b){if(!b)return'новый урок';const sameLesson=b.className===e.className&&String(b.subject).toLowerCase()===e.subject.toLowerCase();return sameLesson?(b.room!==e.room?'другой кабинет':''):'замена'}
 function teacherLine(e,base){const b=base.find(x=>x.lesson===e.lesson);let t;if(e.type==='cancel'){const was=b?[b.className,b.subject].filter(Boolean).join(' · '):'';t=`**${e.lesson} урок** — снят${was?` (было ${safeText(was)})`:''}`}else{const label=teacherEditLabel(e,b);t=`**${e.lesson} урок** — ${safeText(e.className)}${e.subject?` · ${safeText(e.subject)}`:''}${e.room?` · каб. ${safeText(e.room)}`:''}${label?` (${label})`:''}`}return t+(e.note?` _${safeText(e.note)}_`:'')}
 // The subscriber's own changed lessons on one day; empty when nothing of theirs changed.
-function changeLines(p,date,day){if(p.role==='teacher'&&p.teacher){const edits=teacherEditsFrom(day.edits,date,p.teacher);if(!edits.length)return'';const base=baseTeacherFrom(day.base,date,p.teacher);return edits.map(e=>teacherLine(e,base)).join('\n')}if(p.role==='student'&&p.class_name){const base=baseStudentFrom(day.schedule||[],date,p.class_name);return studentChangesFrom(day.changes,date,p.class_name).map(x=>studentLine(x,base)).join('\n')}return''}
+function changeLines(p,date,day){if(p.role==='teacher'&&p.teacher){const edits=teacherEditsFrom(day.edits,date,p.teacher).filter(x=>!covers(day.p,x.className||baseTeacherFrom(day.base,date,p.teacher).find(y=>y.lesson===x.lesson)?.className));if(!edits.length)return'';const base=baseTeacherFrom(day.base,date,p.teacher);return edits.map(e=>teacherLine(e,base)).join('\n')}if(p.role==='student'&&p.class_name){const base=baseStudentFrom(day.schedule||[],date,p.class_name);return studentChangesFrom(day.changes,date,p.class_name).map(x=>studentLine(x,base)).join('\n')}return''}
 function profileTitle(p){return safeText(p.role==='teacher'?p.teacher:p.class_name)}
 // What one subscription should get for one day: text is empty when nothing of theirs changed.
 // A class also gets when to come and when lessons end, if the changes move them.
 function personalNotice(p,date,day){if(!(p.role==='teacher'&&p.teacher)&&!(p.role==='student'&&p.class_name))return null;const teacher=p.role==='teacher',lines=changeLines(p,date,day),bounds=!teacher&&lines&&day.schedule?boundsLines(mergeStudent(baseStudentFrom(day.schedule,date,p.class_name),studentChangesFrom(day.changes,date,p.class_name)),day.bells):[],top=bounds.length?`\n\n${bounds.map(x=>`**${safeText(x)}**`).join('\n')}`:'';return{text:lines?`**${teacher?'Изменения для вас':'Изменения в расписании'} · ${profileTitle(p)}**\n${upperFirst(dayLabel(date))}${day.bells?.short?' · сокращённые уроки':''}${top}\n\n${lines}`:'',cancelled:`**${profileTitle(p)} · ${dayLabel(date)}**\n\nИзменения ${teacher?'для вас':'для класса'} отменены — действует основное расписание.`,buttons:teacher?[[cb('✓ Увидел',`ack:${date}`)],[cb('Открыть день',`day:${date}`)]]:[[cb('Открыть день',`day:${date}`)],[cb('Меню','home')]]}}
 // «Изменения»: today (on a school day) and the next school day for every subscription.
-async function showChanges(env,userId,callbackId){const subs=await subsOf(env,userId);if(!subs.length)return home(env,userId,callbackId);const today=todayIso(env),dates=[...(isWeekend(today)?[]:[today]),nextSchoolIso(today)],hasTeacher=subs.some(s=>s.kind==='teacher'),hasClass=subs.some(s=>s.kind==='class'),[changes,edits,base,schedule,times,bellDates]=await Promise.all([hasClass?sheet(env,'Изменения'):[],hasTeacher?sheet(env,'Изменения_учителей'):[],hasTeacher?sheet(env,'Учителя'):[],hasClass?sheet(env,'Расписание'):[],sheet(env,'Звонки').catch(()=>[]),sheet(env,'Звонки_даты').catch(()=>[])]),days=dates.map(date=>{const day={changes,edits,base,schedule,bells:bellsFrom(times,bellDates,date)},blocks=subs.map(s=>{const lines=changeLines(subProfile(s),date,day),bounds=s.kind==='class'&&lines?boundsLines(mergeStudent(baseStudentFrom(schedule,date,s.value),studentChangesFrom(changes,date,s.value)),day.bells):[];return`_${safeText(s.kind==='teacher'?s.value:`Класс ${s.value}`)}_\n${bounds.map(x=>`**${safeText(x)}**\n`).join('')}${lines||'Изменений нет.'}`});return`**${upperFirst(dayLabel(date))}**${day.bells.short?' · сокращённые уроки':''}\n${blocks.join('\n\n')}`}),text=`**Изменения**\n\n${days.join('\n\n')}`,buttons=[[cb('Сегодня','today'),cb('Завтра','tomorrow')],[cb('Меню','home')]];return callbackId?answer(env,callbackId,text,buttons):send(env,userId,text,buttons)}
-async function checkPublications(env){
+async function showChanges(env,userId,callbackId){const subs=await subsOf(env,userId);if(!subs.length)return home(env,userId,callbackId);const plans=await programmes(env),today=todayIso(env),dates=[...(isWeekend(today)?[]:[today]),nextSchoolIso(today)],hasTeacher=subs.some(s=>s.kind==='teacher'),hasClass=subs.some(s=>s.kind==='class'),[changes,edits,base,schedule,times,bellDates]=await Promise.all([hasClass?sheet(env,'Изменения'):[],hasTeacher?sheet(env,'Изменения_учителей'):[],hasTeacher?sheet(env,'Учителя'):[],hasClass?sheet(env,'Расписание'):[],sheet(env,'Звонки').catch(()=>[]),sheet(env,'Звонки_даты').catch(()=>[])]),days=dates.map(date=>{
+  const p=plans.find(x=>x.date===date);
+  if(covers(p,''))return programmeText(p);
+  const day={changes,edits,base,schedule,bells:bellsFrom(times,bellDates,date),p},
+  blocks=subs.filter(s=>s.kind==='teacher'||!covers(p,s.value)).map(s=>{const lines=changeLines(subProfile(s),date,day),bounds=s.kind==='class'&&lines?boundsLines(mergeStudent(baseStudentFrom(schedule,date,s.value),studentChangesFrom(changes,date,s.value)),day.bells):[];return`_${safeText(s.kind==='teacher'?s.value:`Класс ${s.value}`)}_\n${bounds.map(x=>`**${safeText(x)}**\n`).join('')}${lines||'Изменений нет.'}`});if(programmeFor(p,subs))blocks.unshift(programmeText(p));return`**${upperFirst(dayLabel(date))}**${day.bells.short?' · сокращённые уроки':''}\n${blocks.join('\n\n')}`}),text=`**Изменения**\n\n${days.join('\n\n')}`,buttons=[[cb('Сегодня','today'),cb('Завтра','tomorrow')],[cb('Меню','home')]];return callbackId?answer(env,callbackId,text,buttons):send(env,userId,text,buttons)}
+async function checkPublications(env,plans=[]){
   const today=todayIso(env),until=addDays(today,NOTIFY_DAYS_AHEAD),status=await sheet(env,'Статус_публикации',{raw:true,fresh:true}),published=new Map();
   for(const x of status.slice(1)){const date=isoFromSerial(x[0]);if(date&&date>=today&&date<=until)published.set(date,{key:`${x[1]}|${x[2]}|${x[3]}`,at:publishedAt(x[1])})}
   if(!published.size)return 1;
@@ -171,8 +211,9 @@ async function checkPublications(env){
   const sent=new Map((delivered.results||[]).map(r=>[`${r.user_id}|${r.date_iso}|${r.target}`,r.content_hash])),now=new Date().toISOString(),writes=[];let budget=SEND_BUDGET,count=0;
   const mark=(sql,...args)=>writes.push(env.DB.prepare(sql).bind(...args));
   for(const [date,pub] of fresh){
-    const day={changes:rowsOnDate(changes,date),edits:rowsOnDate(edits,date),base,schedule,bells:bellsFrom(times,bellDates,date)};let done=true;
+    const day={p:plans.find(x=>x.date===date),changes:rowsOnDate(changes,date),edits:rowsOnDate(edits,date),base,schedule,bells:bellsFrom(times,bellDates,date)};let done=true;
     for(const s of subs.results||[]){
+      if(covers(day.p,s.kind==='teacher'?'':s.value))continue;
       const target=subKey(s),n=personalNotice(subProfile(s),date,day);if(!n)continue;
       const hash=n.text?await sha(n.text):NO_CHANGES,prev=sent.get(`${s.user_id}|${date}|${target}`)||'';
       if(hash===prev||(!n.text&&(!prev||prev===NO_CHANGES)))continue;
@@ -192,10 +233,10 @@ async function checkPublications(env){
 // Announcements marked «Рассылка в бот» in the panel go once to every subscriber they concern.
 // Urgent ones go out at any hour, the rest between 07:00 and 21:00. The budget is what the change
 // notices of this run left of the 50 subrequests; an unfinished notice continues next minute.
-async function checkNotices(env,budget){
+async function checkNotices(env,budget,plans=[]){
   if(budget<=0)return 0;
   const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:env.TIME_ZONE||DEFAULT_TZ,hour:'2-digit',hourCycle:'h23'}).format(new Date())),daytime=hour>=7&&hour<21;
-  const due=(await noticeRows(env,true)).filter(n=>n.toBot&&(daytime||n.level==='urgent'));
+  const due=[...plans.filter(p=>p.date>=todayIso(env)&&p.toBot),...await noticeRows(env,true)].filter(n=>n.toBot&&(daytime||n.level==='urgent'));
   if(!due.length)return 1;
   const done=new Set(((await env.DB.prepare("SELECT key FROM bot_state WHERE key LIKE 'notice-done:%'").all()).results||[]).map(r=>r.key.slice('notice-done:'.length)));
   const pending=due.filter(n=>!done.has(n.id)).slice(0,20);
@@ -223,4 +264,4 @@ async function checkNotices(env,budget){
 }
 // One cron run: change notices first, then announcements with the subrequests left (one read of «Оповещения»).
 // Then «Заявки по ИКТ» (src/ict.js) with what is left: every 5 minutes in the day, 15 at night.
-async function runCron(env){let used=SUBREQUESTS;try{used=await checkPublications(env)}catch(e){console.error('publications',e?.message||e)}let notices=SUBREQUESTS;try{notices=await checkNotices(env,Math.min(SEND_BUDGET,SUBREQUESTS-3-used))}catch(e){console.error('notices',e?.message||e)}try{await runIct(env,{budget:SUBREQUESTS-3-used-notices})}catch(e){console.error('ict',e?.message||e)}}
+async function runCron(env){const plans=await programmes(env);let used=SUBREQUESTS;try{used=1+await checkPublications(env,plans)}catch(e){console.error('publications',e?.message||e)}let notices=SUBREQUESTS;try{notices=await checkNotices(env,Math.min(SEND_BUDGET,SUBREQUESTS-3-used),plans)}catch(e){console.error('notices',e?.message||e)}try{await runIct(env,{budget:SUBREQUESTS-3-used-notices})}catch(e){console.error('ict',e?.message||e)}}

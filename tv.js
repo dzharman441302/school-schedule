@@ -417,6 +417,7 @@
       const base = readTeacherSlots(baseRows, day, n) || new Map();
       const published = publishedSlots(changeRows, iso, n);
       for (const entry of gridEntries(base, published).filter(hasAssignment)) {
+        if(site.specialFor?.(m.date,entry.cls||entry.oldCls)) continue;
         const key = slot(entry.teacher);
         if (!key) continue;
         if (!map.has(key)) map.set(key, {teacher: entry.teacher, lessons: new Map()});
@@ -548,7 +549,7 @@
     const visible = (lesson) => tv.lessonVisible(lesson, s, m);
     const shown = [];
     map.forEach((lessons, teacher) => {
-      const items = [...lessons.values()].filter((x) => visible(x.lesson));
+      const items = [...lessons.values()].filter((x) => visible(x.lesson) && !site.specialFor?.(m.date,x.cls||x.old?.cls));
       if (items.some(hasRealLesson)) shown.push({ teacher, lessons: new Map(items.map((x) => [x.lesson, x])) });
     });
     shown.sort((a, b) => collator.compare(a.teacher, b.teacher));
@@ -688,6 +689,7 @@
 
   function tick() {
     const m = tv.moment(), s = tv.bellState(m), key = tv.stateKey(m, s);
+    site.specialScreen?.(m.date);
     tv.renderHeader(m, s);
     tv.fit(document.querySelector('.tv-head'));
     if (lastKey && key !== lastKey && view) {
@@ -705,7 +707,7 @@
     if (loading) return;
     loading = true;
     try {
-      await Promise.all([site.loadCalendar?.({ force: true }), window.ScheduleCore.loadBells({ force: true })]);
+      await Promise.all([site.loadSpecialDays?.(), site.loadCalendar?.({ force: true }), window.ScheduleCore.loadBells({ force: true })]);
       const [b, c, sr, sc] = await Promise.all([...SHEETS, ...ROOM_SHEETS].map((name) => site.loadSheet(name, { fresh: true, optional: true })));
       baseRows = b || [];
       changeRows = c || [];
@@ -716,6 +718,7 @@
     loading = false;
     const m = tv.moment(), s = tv.bellState(m);
     // Bell tables can change at a minute refresh, before the next 5-second tick.
+    site.specialScreen?.(m.date);
     tv.renderHeader(m, s);
     lastKey = tv.stateKey(m, s);
     rebuild(m, s);

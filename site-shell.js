@@ -103,14 +103,15 @@
 
   /* Header pill: where the school day stands ---------------------- */
 
-  function updateLivePill() {
+  function updateLivePill(cls) {
     const pill = document.querySelector('[data-live-pill]');
     if (!pill || !core) return;
     const today = site.getSchoolToday();
     let state = 'off', text = 'Сегодня выходной';
     const holiday = site.holidayFor(today);
     if (holiday && ![0, 6].includes(today.getUTCDay())) text = holiday.title;
-    if (site.isSchoolDay(today)) {
+    if (site.specialFor?.(today, typeof cls==='string'?cls:site.storageGet('school:selectedClass'))) text = 'Особый день';
+    else if (site.isSchoolDay(today)) {
       const m = core.bellMoment();
       state = m.type;
       if (m.type === 'lesson') text = `Идёт ${m.lesson}-й урок · ${m.remaining} мин`;
@@ -220,7 +221,7 @@
       if (names.has(sheets.publicationStatus || 'Статус_публикации')) loadFreshness();
       if (names.has(sheets.notices || 'Оповещения')) loadNotices();
     });
-    await site.loadCalendar();
+    await Promise.all([site.loadCalendar(),site.loadSpecialDays?.()]);
     updateLivePill();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });

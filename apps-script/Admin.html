@@ -82,7 +82,7 @@
     <section class="controls workspace-controls" aria-label="Дата и публикация">
       <div class="workspace-day"><button class="icon-button" type="button" data-day-step="-1" aria-label="Предыдущий день"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
       <div class="workspace-date"><strong id="day-label">Расписание</strong><label class="date-input-wrap"><span class="sr-only">Дата расписания</span><input id="date" type="date" aria-label="Дата расписания"></label></div>
-      <button class="icon-button" type="button" data-day-step="1" aria-label="Следующий день"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button><button class="btn quiet small today-shortcut" data-offset="0">Сегодня</button><label class="bell-select" title="Звонки на этот день"><span>Звонки</span><select id="bell-variant" aria-label="Звонки на этот день"><option>Основное</option></select></label></div>
+      <button class="icon-button" type="button" data-day-step="1" aria-label="Следующий день"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button><button class="btn quiet small today-shortcut" data-offset="0">Сегодня</button><label class="bell-select" title="Звонки на этот день"><span>Звонки</span><select id="bell-variant" aria-label="Звонки на этот день"><option>Основное</option></select></label><button class="btn quiet small" id="special-open">Особый день</button></div>
       <div class="workspace-save"><span class="draft-status" id="draft-status" role="status"></span><button class="btn quiet small" id="save-draft-button">Сохранить черновик</button><button class="btn primary" id="publish-top">Опубликовать</button></div>
     </section>
     <div class="workspace-draft-banner" id="draft-banner" hidden><span id="draft-banner-text"></span><button class="btn quiet small" id="restore-local-draft">Восстановить</button><button class="icon-button" id="dismiss-local-draft" aria-label="Не восстанавливать этот черновик">×</button></div>
@@ -211,6 +211,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script src="https://sosh20tver.ru/subject-names.js?v=20261003-ui1"></script>
+<?!= HtmlService.createHtmlOutputFromFile('SpecialPanel').getContent(); ?>
 <script>
 (() => {
 'use strict';
@@ -302,7 +303,7 @@ async function loadDay(force=false){
  draftSaveLocal();closeCell(true);state.loading=true;state.previewSnapshot=null;const serial=++state.loadSerial;syncWorkspaceControls();setStatus('Загружаю день…');
  try{
   const d=await call('getAdminDay',state.token,target);if(serial!==state.loadSerial)return;
-  d.date=d.date||target;state.day=d;$('#date').value=d.date;BELLS=d.bells?.times||BELLS_DEFAULT;$('#bell-variant').value=d.bells?.variant||'Основное';state.teachers=(d.teachers?.length?d.teachers:state.teachers)||[];
+  d.date=d.date||target;state.day=d;window.refreshSpecialBadge();$('#date').value=d.date;BELLS=d.bells?.times||BELLS_DEFAULT;$('#bell-variant').value=d.bells?.variant||'Основное';state.teachers=(d.teachers?.length?d.teachers:state.teachers)||[];
   state.edits=new Map((d.edits||[]).map(x=>{const y={...x,subject:fullSubject(x.subject)};return[cellKey(y.teacher,y.lesson),y];}));state.existing=(d.studentChanges||[]).map(x=>({...x,change:fullChangeText(x.change)}));
   state.selected=null;state.ui.sideTeacher='';state.ui.roomLesson=d.date===state.today?currentLessonNumber():1;state.undo=[];state.redo=[];state.lastWarnings=[];initManualState();state.dirty=false;$('#draft-status').textContent='';updateFilters();renderAll();updateUndoButtons();offerDraft();if(keptDraft)toast('Правки за '+keptDraft.split('-').reverse().join('.')+' сохранены на этом устройстве');await loadMeta();setStatus(d.weekend?'Выходной день':'Данные загружены','ok');
  }catch(e){$('#date').value=previous||target;handleError(e);}finally{if(serial===state.loadSerial){state.loading=false;syncWorkspaceControls();window.SchoolReplacementUI?.dayLoaded();}}
@@ -781,6 +782,75 @@ function initWorkspace(){
   window.addEventListener('resize',()=>{if(state.editorOpen)placeEditor();renderSide();});
   const viewport=()=>{if(window.visualViewport)document.documentElement.style.setProperty('--editor-viewport',window.visualViewport.height+'px');};window.visualViewport?.addEventListener('resize',viewport);viewport();
 }
+
+function setupSpecialDay(){
+ const el=id=>$('#special-'+id), dialog=el('dialog'), open=el('open');
+ let saved, busy=false, request=0;
+ const label=date=>date.split('-').reverse().join('.');
+ const status=text=>el('status').textContent=text;
+ function badge(data){
+   if(data.date!==workingDate())return;
+   open.classList.toggle('active',!!data.revision);
+   open.textContent=data.revision?'Особый день ✓':'Особый день';
+ }
+ window.refreshSpecialBadge=()=>{
+   const date=workingDate();
+   badge({date});
+   if(date)call('getSpecialDay',state.token,date).then(badge).catch(()=>{});
+ };
+ function read(){
+   return {title:el('title').value.trim(),text:el('text').value.trim(),
+     classes:el('scope').value==='all'?[]:[...el('classes').querySelectorAll('input:checked')].map(x=>x.value)};
+ }
+ function sync(){
+   const on=el('on').checked, input=read();
+   el('form').hidden=!on;
+   el('classes').hidden=el('scope').value==='all';
+   el('save').hidden=!on&&!saved.revision;
+   el('save').textContent=on?(saved.revision?'Обновить публикацию':'Опубликовать'):'Вернуть расписание';
+   el('max').hidden=!on||!saved.revision||saved.queued||input.title!==saved.title||input.text!==saved.text||input.classes.join()!==saved.classes.join()||(!input.classes.length&&el('scope').value==='some');
+   el('preview').innerHTML='<small>'+label(saved.date)+' · '+esc(input.classes.join(', ')||(el('scope').value==='all'?'Все классы':'Выберите классы'))+'</small><h3>'+esc(input.title)+'</h3>'+esc(input.text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
+ }
+ function fill(data){
+   saved=data;badge(data);
+   el('on').checked=!!data.revision;
+   el('title').value=data.title;el('text').value=data.text;
+   el('scope').value=data.classes.length?'some':'all';
+   el('classes').innerHTML=[...new Set([...state.classes,...data.classes])].map(c=>'<label><input type="checkbox" value="'+esc(c)+'" '+(data.classes.includes(c)?'checked':'')+'> '+esc(c)+'</label>').join('');
+   status(data.revision?'Опубликовано'+(data.queued?' · рассылка MAX поставлена в очередь':' · без рассылки'):'Действует обычное расписание');
+   el('controls').disabled=false;sync();
+ }
+ open.onclick=async()=>{
+   const date=workingDate(), id=++request;
+   if(!date)return;
+   el('heading').textContent='Особый день · '+label(date);
+   el('controls').disabled=true;el('controls').hidden=true;el('preview').hidden=true;
+   status('Загрузка…');dialog.showModal();
+   try{const data=await call('getSpecialDay',state.token,date);if(id===request){fill(data);el('controls').hidden=false;}}
+   catch(e){status(e.message);}
+ };
+ el('controls').oninput=sync;
+ el('view').onclick=()=>{el('preview').hidden=!el('preview').hidden;sync();};
+ el('bold').onclick=()=>{
+   const t=el('text'),a=t.selectionStart,b=t.selectionEnd;
+   t.setRangeText('**'+(t.value.slice(a,b)||'важно')+'**',a,b,'select');t.focus();sync();
+ };
+ el('close').onclick=()=>dialog.close();
+ dialog.oncancel=e=>{if(busy)e.preventDefault();};
+ async function save(action){
+   const input=read();
+   if(action==='publish'&&(!input.title||!input.text||input.text.length>1200||(!input.classes.length&&el('scope').value==='some')))return status('Проверьте заголовок, текст (до 1200 знаков) и выбор классов.');
+   if(action==='notify'&&!confirm('Отправить опубликованный текст на '+label(saved.date)+' подписчикам MAX с включёнными уведомлениями? Получатели: '+(input.classes.join(', ')||'вся школа')+'. Отозвать доставленные сообщения нельзя.'))return;
+   if(action==='remove'&&!confirm('Снять объявление и вернуть расписание на '+label(saved.date)+'?'))return;
+   busy=el('controls').disabled=el('close').disabled=true;status('Сохранение…');
+   try{fill(await call('changeSpecialDay',state.token,saved.date,saved.revision,action,input));}
+   catch(e){status(e.message);}
+   finally{busy=el('controls').disabled=el('close').disabled=false;}
+ }
+ el('save').onclick=()=>save(el('on').checked?'publish':'remove');
+ el('max').onclick=()=>save('notify');
+}
+setupSpecialDay();
 
 initWorkspace();
 resetNoticeForm();moscowClock();setInterval(moscowClock,30000);const saved=sessionStorage.getItem('school20:adminSession');if(saved){state.token=saved;init()}

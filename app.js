@@ -1438,7 +1438,59 @@
     });
   }
 
+  // Programme overrides are scoped to a date. Keep the calendar and source lessons intact.
+  let specialRows = [], specialLoad;
+  function loadSpecialDays() {
+    if (!specialLoad) specialLoad = loadSheet('Особые_дни', { optional:true, force:true }).then(rows => {
+      if (getSheetMeta('Особые_дни')?.source === 'error') return;
+      specialRows = rows.slice(1).filter(r => r[1] && r[2] && r[4]).map(([date,title,text,classes]) => ({
+        date:String(date), title:String(title), text:String(text), classes:String(classes || '').split(',').filter(Boolean).map(normalizeClass)
+      }));
+    }).finally(() => { specialLoad = null; });
+    return specialLoad;
+  }
+  function programme(date) {
+    const key = typeof date === 'string' ? date : date.toISOString().slice(0,10);
+    return specialRows.find(x => x.date === key);
+  }
+  function specialFor(date, cls) {
+    const p = programme(date);
+    return p && (!p.classes.length || p.classes.includes(normalizeClass(cls || ''))) ? p : null;
+  }
+  function specialMarkup(p) {
+    if (!p) return '';
+    const scope = p.classes.length ? p.classes.join(', ') : 'Все классы';
+    return '<article style="padding:1.15em;border-radius:16px;background:#edf7f4;color:#153832;line-height:1.5;overflow-wrap:anywhere;text-align:left">'+
+      '<div style="font-size:.87em;font-weight:600;color:#166452">'+escapeHtml(p.date.split('-').reverse().join('.')+' · '+scope)+'</div>'+
+      '<div style="font-size:1.35em;font-weight:750;margin:.35em 0">'+escapeHtml(p.title)+'</div>'+
+      '<div style="white-space:pre-wrap">'+escapeHtml(p.text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>')+'</div></article>';
+  }
+  function specialScreen(date) {
+    const p = programme(date);
+    let box = document.getElementById('special-screen');
+    if (!p || (p.classes.length && Date.now()%40000 >= 14000)) {
+      box?.remove?.();
+      return;
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'special-screen';
+      box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#edf7f4;display:grid;align-content:center;padding:3vh 5vw;font-family:Onest,sans-serif';
+      document.body.append(box);
+    }
+    box.innerHTML = specialMarkup(p);
+    box.style.fontSize = 'min(3vw,5vh)';
+    let size = parseFloat(getComputedStyle(box).fontSize);
+    while (size>12 && box.firstElementChild.offsetHeight>innerHeight*.93) box.style.fontSize = (size-=2)+'px';
+    box.style.overflow='hidden';
+    const extra=Math.max(0,box.firstElementChild.offsetHeight-innerHeight*.92);
+    box.style.alignContent=extra?'start':'center';
+    box.scrollTop=extra?Math.round(extra*((Date.now()%30000)/25000)):0;
+  }
+
+
   window.SchoolSite = Object.freeze({
+    loadSpecialDays, programme, specialFor, specialMarkup, specialScreen,
     escapeHtml,
     normalize,
     normalizeClass,

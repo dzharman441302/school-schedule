@@ -61,7 +61,7 @@
     }).filter(Boolean);
   }
 
-  function cellsFor(iso) { const published = publicCellsForDate(iso); return published.length ? published : baseCells(iso); }
+  function cellsFor(iso) { const published = publicCellsForDate(iso); return (published.length ? published : baseCells(iso)).filter(c=>!site.specialFor?.(iso,c.className||c.oldClass)); }
 
   function relationMap(cells) {
     const split = (v) => String(v || '').split(/\s*\+\s*/).filter(Boolean), removed = new Map(), added = new Map();
@@ -167,7 +167,7 @@
   }
   function weekData(teacher) {
     return weekDates(state.date).map((iso) => {
-      const holiday = site.holidayFor(dateOf(iso)), all = holiday ? [] : cellsFor(iso);
+      const holiday = site.specialFor?.(iso) || site.holidayFor(dateOf(iso)), all = holiday ? [] : cellsFor(iso);
       const mine = all.filter((c) => c.teacher === teacher), lessons = [...new Set(mine.filter(taught).map((c) => c.lesson))];
       const short = !holiday && core.bellVariant(dateOf(iso)) !== core.BELL_BASE;
       return { iso, code: dateCode(iso), off: Boolean(holiday), holiday, short, all, mine, lessons, changed: mine.some((c) => c.status !== 'normal'), first: Math.min(...lessons), last: Math.max(...lessons) };
@@ -196,6 +196,7 @@
     const range = dates[0].slice(5, 7) === dates[4].slice(5, 7) ? `${Number(dates[0].slice(8))}–${month(dates[4])}` : `${month(dates[0])} – ${month(dates[4])}`;
     $('[data-week-title]').textContent = `${range} · ${teacher || 'учитель не выбран'}`;
     $('[data-week-summary]').innerHTML = summaryMarkup(core.teacherWeekSummary(days));
+    $('[data-week-programme]').innerHTML=days.map(d=>site.specialMarkup?.(site.programme?.(d.iso))||'').join('');
     const last = Math.max(0, ...days.map((d) => Math.max(0, ...d.mine.filter(shown).map((c) => c.lesson))));
     const rels = days.map((d) => relationMap(d.all)), bells = timesFor(dates.find((iso) => !site.holidayFor(dateOf(iso)) && core.bellVariant(dateOf(iso)) === core.BELL_BASE) || dates[0]);
     const head = days.map((d) => `<th scope="col"${d.iso === today ? ' class="is-today"' : ''}><b>${DAY_NAMES[d.code]}</b><small>${ruDate(d.iso).slice(0, 5)}${d.short ? ' · сокр.' : ''}</small></th>`).join('');
@@ -249,11 +250,17 @@
   function render() {
     state.teachers = orderedTeachers();
     if (!state.selectedTeacher || !state.teachers.includes(state.selectedTeacher)) state.selectedTeacher = currentTeacherFromStorage();
-    const code = dateCode(state.date), holiday = site.holidayFor(dateOf(state.date));
+    const code = dateCode(state.date), holiday = site.specialFor?.(state.date) || site.holidayFor(dateOf(state.date));
     const short = !holiday && core.bellVariant(dateOf(state.date)) !== core.BELL_BASE;
     $('[data-day-title]').textContent = `${DAY_NAMES[code] || code}, ${ruDate(state.date)}${holiday ? ` · ${holiday.title}` : short ? ' · сокращённые уроки' : ''}`;
     $('[data-publish-note]').textContent = state.dateNote || (publicCellsForDate().length ? 'Показана опубликованная сетка изменений.' : 'Изменения на эту дату ещё не публиковались — показано основное расписание.');
     renderGrid(); renderMobile(); renderStats();
+    const special=site.programme?.(state.date), all=!!site.specialFor?.(state.date);
+    $('[data-programme-mobile]').innerHTML=$('[data-programme]').innerHTML=site.specialMarkup?.(special)||'';
+    $('.staff-grid-scroll').hidden=all;
+    $('[data-teacher-cards]').hidden=all;
+    $('[data-staff-stats]').hidden=all;
+    if(all) $('[data-publish-note]').textContent='Особый день';
     const mine = new URLSearchParams(location.search).get('mine') === '1' && !state.mineShown;
     if (state.view === 'week') { renderWeek(); if (mine) { state.mineShown = true; setTimeout(() => $('[data-week]').scrollIntoView({ block: 'start', behavior: 'instant' }), 400); } }
     else if (mine) { state.mineShown=true; setTimeout(showOnlyMine, 30); }
@@ -264,13 +271,13 @@
     const request=++loadId;
     setStatus('Загружаю сетку…');
     try {
-      const [pub, teachers, schedule] = await Promise.all([site.loadSheet(PUBLIC_SHEET, { force, optional: true }), site.loadSheet(BASE_TEACHERS, { force }), site.loadSheet(SCHEDULE, { force, optional: true }), core.loadBells({ force })]);
+      const [pub, teachers, schedule] = await Promise.all([site.loadSheet(PUBLIC_SHEET, { force, optional: true }), site.loadSheet(BASE_TEACHERS, { force }), site.loadSheet(SCHEDULE, { force, optional: true }), core.loadBells({ force }),site.loadSpecialDays?.()]);
       if(request!==loadId)return;
       state.publicRows = pub; state.teacherRows = teachers; state.scheduleRows = schedule;
       const published = publicCellsForDate();
-      state.cells = published.length ? published : baseCells(state.date);
+      state.cells = cellsFor(state.date);
       render();
-      setStatus(published.length ? 'Опубликованные изменения загружены' : 'Показано основное расписание', 'ok');
+      setStatus(site.specialFor?.(state.date) ? 'Особый день' : published.length ? 'Опубликованные изменения загружены' : 'Показано основное расписание', 'ok');
     } catch (e) {
       if(request!==loadId)return;
       setStatus(state.teachers.length?'Не удалось обновить сетку. Показаны последние данные.':'Не удалось загрузить сетку', 'bad');
@@ -328,6 +335,6 @@
     const params = new URLSearchParams(location.search), pinned=site.storageGet(STORE_TEACHER);
     const saved = params.has('teacher') ? (params.get('mine')==='1'?params.get('teacher'):'') : pinned;
     if(state.view==='day' && saved && state.teachers.includes(saved)) seen(saved);
-    setInterval(() => { if (state.date === todayIso()) { renderGrid(); renderMobile(); } if (state.view === 'week') renderWeek(); }, 60000);
+    setInterval(async () => { if(document.hidden)return; await site.loadSpecialDays?.(); state.cells=cellsFor(state.date); render(); },60000);
   });
 })();

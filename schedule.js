@@ -201,7 +201,7 @@
     const monday = site.addUtcDays(anchor, -((anchor.getUTCDay() + 6) % 7));
     const days = cols.map((c) => {
       const date = site.addUtcDays(monday, core.DAY_ORDER.indexOf(c.code));
-      const holiday = site.holidayFor(date);
+      const holiday = site.specialFor?.(date,selectedClass) || site.holidayFor(date);
       const lessons = holiday ? [] : core.actualDay(scheduleRows, changesRows, date, selectedClass);
       return { code: c.code, date, holiday, lessons, isToday: sameDay(date, state.today), changes: lessons.filter((x) => x.type !== 'normal').length };
     });
@@ -231,6 +231,7 @@
     return `<div class="week card" style="--days:${days.length}">
       <div class="section-head" style="margin-bottom:14px"><h2>Неделя ${esc(range)}</h2>
         <ul class="legend" aria-label="Обозначения"><li class="badge badge--now">Сейчас</li><li class="badge badge--changed">Замена</li><li class="badge badge--room">Другой кабинет</li><li class="badge badge--merged">Весь класс вместе</li><li class="badge badge--cancelled">Отменён</li><li class="badge badge--added">Добавлен</li></ul></div>
+      ${days.map(d=>site.specialMarkup?.(site.specialFor?.(d.date,selectedClass)) || '').join('')}
       <div class="week__scroll"><div class="week__grid" role="table" aria-label="Уроки ${esc(selectedClass)} по дням">${head}${rows || `<div class="empty-state"><strong>Для ${esc(selectedClass)} уроки не найдены.</strong></div>`}</div></div>
     </div>`;
   }
@@ -246,7 +247,8 @@
     const d = days[index];
     const tabs = days.map((x, i) => `<button class="day-tab${i === index ? ' is-active' : ''}${x.isToday ? ' is-today' : ''}" type="button" role="tab" aria-selected="${String(i === index)}" data-day-index="${i}" aria-label="${esc(fmtDate(x.date))}${x.isToday ? ', сегодня' : ''}"><b>${esc(x.code)}</b><span>${x.date.getUTCDate()}</span></button>`).join('');
     let body;
-    if (d.holiday) body = `<div class="empty-state"><strong>${esc(d.holiday.title)}</strong><span>Уроков нет.</span></div>`;
+    if (site.specialFor?.(d.date,selectedClass)) body = site.specialMarkup(d.holiday);
+    else if (d.holiday) body = `<div class="empty-state"><strong>${esc(d.holiday.title)}</strong><span>Уроков нет.</span></div>`;
     else if (!d.lessons.length) body = '<div class="empty-state"><strong>Уроков нет.</strong></div>';
     else body = `<ol class="lessons" aria-label="Уроки">${d.lessons.map((x) => {
       const info = cellInfo(x), clock = sameDay(d.date, state.today) ? core.lessonClock(x, state.moment, core.nowMinutes(), d.date) : null;
@@ -278,15 +280,16 @@
     if (!box) return;
     if (!selectedClass || !scheduleRows || !scheduleRows.length) { box.hidden = true; box.innerHTML = ''; return; }
     box.className = 'now-card';
-    box.innerHTML = core.nowCardMarkup(scheduleRows, changesRows, selectedClass, state);
+    const special = site.specialFor?.(state.today,selectedClass) || (['off','none','after'].includes(state.moment.type) && site.specialFor?.(site.nextSchoolDay(state.today),selectedClass));
+    box.innerHTML = special ? '<strong>'+esc(special.date.split('-').reverse().join('.')+' · '+special.title)+'</strong>' : core.nowCardMarkup(scheduleRows, changesRows, selectedClass, state);
     box.hidden = false;
   }
 
   function renderAlert() {
     const box = $('[data-today-alert]'), count = $('[data-changes-count]');
     const win = site.schoolChangeWindow();
-    const first = changesRows ? core.changeRowsFor(changesRows, win.first, selectedClass).length : 0;
-    const second = changesRows ? core.changeRowsFor(changesRows, win.second, selectedClass).length : 0;
+    const first = changesRows && !site.specialFor?.(win.first,selectedClass) ? core.changeRowsFor(changesRows, win.first, selectedClass).length : 0;
+    const second = changesRows && !site.specialFor?.(win.second,selectedClass) ? core.changeRowsFor(changesRows, win.second, selectedClass).length : 0;
     if (count) { count.textContent = String(first + second); count.hidden = !(first + second); }
     if (!box) return;
     if (!selectedClass || !(first + second)) { box.hidden = true; box.innerHTML = ''; return; }
@@ -304,13 +307,14 @@
   function renderBells(state) {
     const box = $('[data-bells]');
     if (!box) return;
+    if (site.specialFor?.(state.today,selectedClass)) { box.textContent='Сегодня уроков нет'; return; }
     const list = core.bells(state.today), short = core.bellVariant(state.today) !== core.BELL_BASE;
     const column = (title, from, to) => `<div class="bell-column"><h3>${title}</h3>${list.slice(from, to).map((b, i) => { const n = from + i + 1; return `<div class="bell-row" data-bell="${n}"><span>${from ? `${i + 1} урок <em>(${n})</em>` : `${n} урок`}</span><strong>${b[0]}–${b[1]}</strong></div>`; }).join('')}</div>`;
     box.innerHTML = `${short ? '<p class="bells__note">Сегодня сокращённые уроки</p>' : ''}${column('1 смена', 0, 6)}${column('2 смена', 6, 12)}`;
   }
 
   function highlightBells(state) {
-    const bell = site.isSchoolDay(state.today) ? core.bellMoment() : { type: 'off' };
+    const bell = !site.specialFor?.(state.today,selectedClass) && site.isSchoolDay(state.today) ? core.bellMoment() : { type: 'off' };
     document.querySelectorAll('[data-bell]').forEach((el) => el.classList.toggle('is-now', bell.type === 'lesson' && Number(el.dataset.bell) === bell.lesson));
   }
 
@@ -358,7 +362,7 @@
   }
 
   function renderAllClassesDay(date, published) {
-    const rows = core.changeRowsFor(changesRows, date);
+    const rows = core.changeRowsFor(changesRows, date).filter(x=>!site.specialFor?.(date,x.className));
     if (!rows.length) {
       return `<div class="empty-state"><strong>${published ? 'Изменений нет' : 'Основное расписание'}</strong>
         <span>Выберите класс, чтобы посмотреть уроки.</span></div>`;
@@ -410,7 +414,10 @@
     }
     const w = site.schoolChangeWindow(state.today), days = [w.first, w.second];
     const finished = w.firstIsToday && (selectedClass ? state.moment : core.bellMoment()).type === 'after';
-    const date = changes.chooseDay(days, chosenDate, changesRows, selectedClass, finished);
+    const firstSpecial = site.specialFor?.(w.first,selectedClass);
+    const nextSpecial = site.specialFor?.(w.second,selectedClass);
+    const preferred = firstSpecial ? w.first : nextSpecial && (finished || !core.changeRowsFor(changesRows,w.first,selectedClass).length) ? w.second : null;
+    const date = (!chosenDate && preferred) || changes.chooseDay(days, chosenDate, changesRows, selectedClass, finished);
     tabs.hidden = false;
     tabs.querySelectorAll('button').forEach((button, i) => {
       const active = sameDay(days[i], date);
@@ -420,6 +427,12 @@
       button.classList.toggle('is-active', active);
     });
 
+    const special = site.specialFor?.(date,selectedClass);
+    if (special) {
+      stamp.hidden = $('.changes-full').hidden = true;
+      target.innerHTML = site.specialMarkup(special);
+      return;
+    }
     const publication = changes.publication(publicationRows, date);
     const stale = [SHEET_SCHEDULE, SHEET_CHANGES, SHEET_STATUS].map(site.getSheetMeta).find((m) => m?.stale);
     const unknown = ['error', 'missing'].includes(site.getSheetMeta(SHEET_STATUS)?.source);
@@ -432,7 +445,7 @@
 
     if (!selectedClass) $('.changes-full').hidden = true;
     const html = selectedClass ? renderSelectedClassDay(date, state, !!publication)
-      : renderAllClassesDay(date, !!publication);
+      : (site.specialMarkup?.(site.programme?.(date)) || '') + renderAllClassesDay(date, !!publication);
     if (target.innerHTML !== html) target.innerHTML = html;
   }
 
@@ -456,7 +469,7 @@
       site.loadSheet(SHEET_SCHEDULE, { force }),
       site.loadSheet(SHEET_CHANGES, { force, fresh, ttl: 60000 }),
       site.loadSheet(SHEET_STATUS, { force, fresh, optional: true, ttl: 60000 }),
-      site.loadCalendar({ force }), core.loadBells({ force })
+      site.loadCalendar({ force }), core.loadBells({ force }), site.loadSpecialDays?.()
     ]);
     publicationRows = status.status === 'fulfilled' ? status.value : [];
     scheduleError = sr.status === 'rejected'; changesError = cr.status === 'rejected';
@@ -470,6 +483,7 @@
 
   function renderAll() {
     const state = todayState();
+    window.SiteShell?.updateLivePill?.(selectedClass);
     renderNow(state);
     renderAlert();
     renderSchedule(state);
@@ -513,7 +527,7 @@
       if (document.visibilityState !== 'visible') return;
       if (isChanges() && Date.now() - (site.getSheetMeta(SHEET_CHANGES)?.savedAt || 0) >= 60000) {
         loadData({ quiet: true, fresh: true });
-      } else if (scheduleRows) renderAll();
+      } else if (scheduleRows) Promise.resolve(site.loadSpecialDays?.()).then(renderAll);
     }, 30000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && scheduleRows) loadData({ quiet: true }); });
   }

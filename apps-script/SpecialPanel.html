@@ -1,0 +1,34 @@
+<style>
+#special-dialog{width:min(610px,94vw);max-height:90vh;padding:24px;border:0;border-radius:18px;color:#182f44;box-shadow:0 12px 50px #10253533}
+#special-dialog::backdrop{background:#10253570}
+#special-dialog fieldset{border:0;padding:0;min-width:0;margin:0}
+#special-dialog :is(input[type=text],textarea,select){display:block;width:100%;margin:5px 0 14px;padding:10px;font:inherit;border:1px solid #becdd8;border-radius:9px}
+#special-dialog input[type=checkbox]{width:17px;height:17px;vertical-align:middle;accent-color:#096657}
+#special-dialog label{font-weight:600}
+#special-dialog button{margin:4px 3px 4px 0}
+#special-classes{max-height:140px;overflow:auto;margin-bottom:12px}
+#special-classes label{display:inline-block;width:74px;padding:5px}
+#special-preview{padding:16px;background:#edf7f4;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;border-radius:12px;margin:12px 0}
+#special-dialog [hidden]{display:none!important}
+#special-open{white-space:nowrap}
+#special-open.active{background:#006354;color:white}
+</style>
+<dialog id="special-dialog" aria-labelledby="special-heading">
+<button id="special-close" style="float:right" class="btn quiet">Закрыть</button>
+<h2 id="special-heading">Особый день</h2>
+<p id="special-status" role="status"></p>
+<fieldset id="special-controls" disabled>
+<label><input id="special-on" type="checkbox" role="switch"> Показать объявление вместо уроков</label>
+<div id="special-form">
+<p>Обычное расписание сохранится. Рассылка в MAX запускается отдельно.</p>
+<label>Заголовок<input type="text" maxlength="100" id="special-title" placeholder="Линейки и классные часы"></label>
+<label>Текст<textarea rows="6" maxlength="1200" id="special-text" placeholder="Укажите время и место встречи"></textarea></label>
+<button class="btn quiet small" id="special-bold">Выделить жирным</button>
+<label>Для кого<select id="special-scope"><option value="all">Все классы</option><option value="some">Выбранные классы</option></select></label>
+<div id="special-classes" hidden></div>
+<button class="btn quiet" id="special-view">Предпросмотр</button>
+<div id="special-preview" hidden></div>
+</div>
+<button class="btn primary" id="special-save">Опубликовать</button>
+<button class="btn quiet" id="special-max" hidden>Уведомить в MAX</button>
+</fieldset></dialog>

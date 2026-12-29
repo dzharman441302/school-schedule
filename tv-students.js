@@ -67,7 +67,7 @@
   // One parallel right now: the classes that still have lessons and the lesson
   // numbers left today. The number of columns is capped, so nothing is cut off.
   function snapshot(group, m, s) {
-    const rows = group.classes
+    const rows = group.classes.filter(cls=>!site.specialFor?.(m.date,cls))
       .map((cls) => ({ cls, lessons: core.actualDay(scheduleRows, changesRows, m.date, cls).filter((x) => tv.lessonVisible(x.lesson, s, m)) }))
       .filter((r) => r.lessons.some(isReal));
     const cols = [...new Set(rows.flatMap((r) => r.lessons.map((x) => x.lesson)))].sort((a, b) => a - b).slice(0, MAX_COLS);
@@ -238,6 +238,7 @@
 
   function tick() {
     const m = tv.moment(), s = tv.bellState(m), key = tv.stateKey(m, s);
+    site.specialScreen?.(m.date);
     tv.renderHeader(m, s);
     tv.fit(document.querySelector('.tv-head'));
     if (lastKey && key !== lastKey && view) {
@@ -252,7 +253,7 @@
   async function load() {
     const tipsReady = tipsSlide?.load();
     if (onlyTips) {
-      await Promise.all([tipsReady, site.loadCalendar?.({ force: true }), core.loadBells()]);
+      await Promise.all([tipsReady, site.loadSpecialDays?.(), site.loadCalendar?.({ force: true }), core.loadBells()]);
       rebuild();
       show(false);
       return;
@@ -261,7 +262,8 @@
       if (changed && view) { rebuild(); show(false); }
     });
     try {
-      await Promise.all([site.loadCalendar?.(), core.loadBells()]);
+      await Promise.all([site.loadSpecialDays?.(), site.loadCalendar?.(), core.loadBells()]);
+      site.specialScreen?.(tv.moment().date);
       const [schedule, changes] = await Promise.all([site.loadSheet(SHEETS[0], { fresh: true }), site.loadSheet(SHEETS[1], { fresh: true, optional: true })]);
       scheduleRows = schedule || [];
       changesRows = changes || [];

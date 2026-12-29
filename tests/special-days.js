@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const h=require('./schedule-fixture').createHarness();
+vm.runInContext(fs.readFileSync('apps-script/SpecialDays.gs','utf8'),h.context);
+const input={title:'Линейка',text:'=1+1',classes:['5А']};
+const change=(v,a,i=input)=>h.call('changeSpecialDay',h.token,h.date,v,a,i);
+const before=JSON.stringify(h.sheets.get('Расписание').rows);
+assert.throws(()=>h.call('getSpecialDay','bad',h.date));
+assert.throws(()=>change('','publish',{...input,classes:['99Я']}));
+const saved=change('','publish');
+assert.ok(saved.revision && !saved.queued);
+assert.equal(h.sheets.get('Особые_дни').rows[1][2],"'=1+1");
+assert.throws(()=>change('','publish'));
+assert.equal(change(saved.revision,'notify').queued,true);
+assert.equal(change(saved.revision,'remove').revision,'');
+assert.equal(JSON.stringify(h.sheets.get('Расписание').rows),before);
+console.log('PASS special days: session, audience, literal text, revision, queue, restore');

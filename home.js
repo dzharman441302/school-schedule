@@ -229,7 +229,7 @@
     const days = [first, second];
     const current = ui.cls ? core.actualDay(rows, edits, first, ui.cls) : [];
     const finished = firstIsToday && Boolean(ui.cls) && core.classMoment(current, now, first).type === 'after';
-    const after = ui.cls ? (!current.length || finished) : now >= 14 * 60;
+    const after = site.specialFor?.(first,ui.cls) ? false : ui.cls ? (!current.length || finished) : now >= 14 * 60;
     const index = ui.day ?? (firstIsToday && after ? 1 : 0);
     const date = days[index];
     $$('[data-hd-day-tab]').forEach((button, i) => {
@@ -239,8 +239,17 @@
     });
     $('[data-hd-date]').textContent = core.fmtDay(date);
     $('[data-hd-short]').hidden = core.bellVariant(date) === core.BELL_BASE;
-    if (ui.cls) showPlan(date, today, index ? core.actualDay(rows, edits, date, ui.cls) : current, now, finished && index === 1);
-    window.SiteShell?.updateLivePill();
+    const special = ui.cls ? site.specialFor?.(date,ui.cls) : site.programme?.(date);
+    $('.hd-update').hidden = !!special;
+    $('#bells').hidden = !!special;
+    $('.hd-plan').style.display = special ? 'block' : '';
+    if (special) {
+      $('[data-hd-short]').hidden = $('.hd-more').hidden = true;
+      $('[data-hd-summary]').textContent = 'Особый день';
+      updateLive('');
+      $('[data-hd-plan]').innerHTML = site.specialMarkup(special);
+    } else if (ui.cls) showPlan(date, today, index ? core.actualDay(rows, edits, date, ui.cls) : current, now, finished && index === 1);
+    window.SiteShell?.updateLivePill(ui.cls);
     $('[data-hd-bells]').innerHTML = core.bells(date).map(([start, end], i) =>
       `<span><b>${i + 1}</b>${esc(start)}–${esc(end)}</span>`).join('');
     renderFood(date);
@@ -288,7 +297,7 @@
 
   async function load() {
     const [sr, cr] = await Promise.allSettled([
-      site.loadSheet(schedule), site.loadSheet(changes, { optional: true }), site.loadCalendar(), core.loadBells()
+      site.loadSheet(schedule), site.loadSheet(changes, { optional: true }), site.loadCalendar(), core.loadBells(), site.loadSpecialDays?.()
     ]);
     const firstLoad = !rows.length;
     const status = $('[data-hd-status]');
@@ -323,7 +332,7 @@
   });
   // Change the countdown at the minute boundary, including the bell itself.
   function tick() {
-    if (!document.hidden) renderDay();
+    if (!document.hidden) Promise.resolve(site.loadSpecialDays?.()).then(renderDay);
     setTimeout(tick, 60000 - Date.now() % 60000 + 50);
   }
   tick();

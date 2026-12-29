@@ -69,6 +69,31 @@ function setup() {
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
+test('special day replaces selected classes only, no automatic MAX broadcast',async()=>{
+  const b=setup();
+  await b.press(1,'class:3');
+  await b.press(1,'class:5');
+  b.sheets['Особые_дни']=[['Дата'],[DATE,'Линейка','**Актовый зал**','7Б','v1','']];
+  const day=b.text(await b.press(1,'day:'+DATE));
+  assert.match(day,/Линейка/);
+  assert.match(day,/9А · /);
+  assert.doesNotMatch(day,/7Б · /);
+  b.sheets['Особые_дни'][1][3]='';
+  const all=b.text(await b.press(1,'day:'+DATE));
+  assert.doesNotMatch(all,/Предмет/);
+  assert.match(all,/Линейка/);
+  assert.match(b.text(await b.press(1,'changes')),/Линейка/);
+  b.sent.length=0;
+  await b.cron();
+  assert.equal(b.sent.length,0);
+  b.sheets['Особые_дни'][1][5]='v1';
+  const hour=new Date().getUTCHours();
+  b.env.TIME_ZONE='Etc/GMT'+(hour>=12?'+':'-')+Math.abs(hour-12);
+  await b.cron();await b.cron();
+  assert.equal(b.sent.length,1);
+  assert.match(b.text(b.sent[0]),/Линейка/);
+});
+
 test('a parent adds two classes and sees both days at once', async () => {
   const b = setup();
   assert.match(b.text(await b.update({ update_type: 'bot_started', user: { user_id: 1 } })), /Чьё расписание показывать/);
