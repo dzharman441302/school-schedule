@@ -24,6 +24,8 @@ on:
       - 'config.js'
       - 'subject-names.js'
       - 'app.js'
+      - 'programme.js'
+      - 'tests/special-days.js'
       - 'tv.html'
       - 'tv-students.html'
       - 'tv.css'
@@ -44,6 +46,8 @@ jobs:
           node-version: '22'
       - name: Check JavaScript syntax
         run: |
+          node --check programme.js
+          node tests/special-days.js
           node --check tv-core.js
           node --check tv.js
           node --check tv-students.js
@@ -77,7 +81,7 @@ jobs:
           for(const [short,full] of [['Вер','Вероятность и статистика'],['внеур','Внеурочная деятельность'],['Про','Программирование'],['ПРОФ','Профориентация'],['Ф-РА','Физическая культура']]){
             assert.equal(subjects.expandSubject(short),full);
           }
-          const order=['config.js','perf.js','app.js','subject-names.js','schedule-core.js','lateness-core.js','menu-core.js','today-core.js'];
+          const order=['config.js','perf.js','programme.js','app.js','subject-names.js','schedule-core.js','lateness-core.js','menu-core.js','today-core.js'];
           for(const [html,app,extra] of [['tv.html','tv.js',[]],['tv-students.html','tv-students.js',['qr.js']]]){
             const text=fs.readFileSync(html,'utf8');
             assert(text.includes('tv.css'),html+': tv.css');
