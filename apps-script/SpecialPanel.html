@@ -12,6 +12,22 @@
 #special-dialog [hidden]{display:none!important}
 #special-open{white-space:nowrap}
 #special-open.active{background:#006354;color:white}
+#special-dialog{width:min(900px,95vw);max-height:92vh;overscroll-behavior:contain}
+#special-themes{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:7px;margin:12px 0}
+#special-themes button{display:block;overflow:hidden;padding:0 0 7px;background:white;color:#263d51;border:2px solid #dfe7ea;border-radius:12px;font-size:12px;font-weight:600;min-height:62px;white-space:normal}
+#special-themes img{display:block;width:100%;height:62px;object-fit:cover;margin-bottom:7px}
+#special-themes button[aria-pressed=true]{border-color:#096657;background:#e6f7f1;color:#075545}
+#special-dialog .pd-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+#special-dialog .pd-tools>select{width:auto;margin:0;max-width:100%}
+#special-dialog .pd-tools label{flex:1;min-width:120px}
+#special-dialog .pd-tools input[type=range]{display:block;width:100%}
+#special-dialog .pd-row{display:grid;grid-template-columns:110px 1.4fr 1fr 40px;gap:6px;align-items:center;margin:6px 0}
+#special-dialog .pd-row input{min-width:0;width:100%;padding:10px;border:1px solid #becdd8;border-radius:8px;margin:0}
+#special-preview{padding:0;background:#f4f6fb;margin:10px auto;white-space:normal;max-width:100%;font-size:16px}
+#special-preview[data-device=phone]{width:355px}
+#special-preview[data-device=tv]{width:100%;aspect-ratio:16/9;display:grid;align-content:center;overflow:auto;font-size:clamp(12px,2vw,21px)}
+#special-dialog .pd-actions{position:sticky;bottom:-24px;background:white;z-index:3;padding:10px 0;border-top:1px solid #e6eaef}
+@media(max-width:600px){#special-dialog{padding:14px}#special-dialog .pd-row{grid-template-columns:100px 1fr}#special-dialog .pd-actions{bottom:-14px}}
 </style>
 <dialog id="special-dialog" aria-labelledby="special-heading">
 <button id="special-close" style="float:right" class="btn quiet">Закрыть</button>
@@ -21,14 +37,28 @@
 <label><input id="special-on" type="checkbox" role="switch"> Показать объявление вместо уроков</label>
 <div id="special-form">
 <p>Обычное расписание сохранится. Рассылка в MAX запускается отдельно.</p>
+<div class="pd-tools"><select aria-label="Шаблоны" id="special-template"><option value="">Мои шаблоны</option></select><button id="special-use" class="btn quiet small">Применить</button><button id="special-delete" class="btn quiet small">Удалить</button><button id="special-keep" class="btn quiet small">Сохранить шаблон</button></div>
+<div id="special-themes"></div>
+<div id="special-photo-box" hidden><label>Загрузить фотографию или афишу<input type="file" id="special-file" accept="image/jpeg,image/png,image/webp"></label><p>Можно вставить картинку из буфера обмена с помощью Ctrl + V. До 15 МБ.</p><img id="special-thumb" alt="" hidden style="max-height:115px;max-width:100%"></div>
+<div class="pd-tools" id="special-options">
+<label>Картинка<select id="special-position"><option value="cover">Над текстом</option><option value="background">На фоне</option></select></label>
+<label id="special-dark" hidden>Затемнение<input type="range" min="30" max="90" value="60" id="special-shade"></label>
+<label>Анимация<select id="special-effect"><option value="none">Без анимации</option><option value="snow">Снег</option><option value="lights">Огоньки</option><option value="confetti">Конфетти</option></select></label>
+</div>
 <label>Заголовок<input type="text" maxlength="100" id="special-title" placeholder="Линейки и классные часы"></label>
 <label>Текст<textarea rows="6" maxlength="1200" id="special-text" placeholder="Укажите время и место встречи"></textarea></label>
 <button class="btn quiet small" id="special-bold">Выделить жирным</button>
 <label>Для кого<select id="special-scope"><option value="all">Все классы</option><option value="some">Выбранные классы</option></select></label>
 <div id="special-classes" hidden></div>
-<button class="btn quiet" id="special-view">Предпросмотр</button>
+<div id="special-events"></div>
+<button class="btn quiet" id="special-add">+ Добавить мероприятие</button>
+<label><input type="checkbox" id="special-countdown"> Обратный отсчёт</label>
+<p>До 8 мероприятий, время московское. Отсчёт идёт до ближайшего события.</p>
+<div class="pd-tools"><button class="btn quiet" id="special-view">Предпросмотр</button>
+<select aria-label="Устройство" id="special-device"><option value="phone">Телефон</option><option value="desktop">Компьютер</option><option value="tv">Телевизор</option></select></div>
 <div id="special-preview" hidden></div>
+
 </div>
-<button class="btn primary" id="special-save">Опубликовать</button>
+<div class="pd-actions"><button class="btn primary" id="special-save">Опубликовать</button>
 <button class="btn quiet" id="special-max" hidden>Уведомить в MAX</button>
-</fieldset></dialog>
+</div></fieldset></dialog>

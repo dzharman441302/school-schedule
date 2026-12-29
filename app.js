@@ -1443,12 +1443,14 @@
   function loadSpecialDays() {
     if (!specialLoad) specialLoad = loadSheet('Особые_дни', { optional:true, force:true }).then(rows => {
       if (getSheetMeta('Особые_дни')?.source === 'error') return;
-      specialRows = rows.slice(1).filter(r => r[1] && r[2] && r[4]).map(([date,title,text,classes]) => ({
+      specialRows = rows.slice(1).filter(r => r[1] && r[2] && r[4]).map(([date,title,text,classes,revision,queued,options,...chunks]) => ({
+        revision,design:parseDesign(options),photo:chunks.map(x=>String(x).replace(/^~/,"")).join(""),
         date:String(date), title:String(title), text:String(text), classes:String(classes || '').split(',').filter(Boolean).map(normalizeClass)
       }));
     }).finally(() => { specialLoad = null; });
     return specialLoad;
   }
+  function parseDesign(raw){try{return JSON.parse(raw||"null");}catch{return null;}}
   function programme(date) {
     const key = typeof date === 'string' ? date : date.toISOString().slice(0,10);
     return specialRows.find(x => x.date === key);
@@ -1459,6 +1461,7 @@
   }
   function specialMarkup(p) {
     if (!p) return '';
+    if(window.Programme)return window.Programme.render(p);
     const scope = p.classes.length ? p.classes.join(', ') : 'Все классы';
     return '<article style="padding:1.15em;border-radius:16px;background:#edf7f4;color:#153832;line-height:1.5;overflow-wrap:anywhere;text-align:left">'+
       '<div style="font-size:.87em;font-weight:600;color:#166452">'+escapeHtml(p.date.split('-').reverse().join('.')+' · '+scope)+'</div>'+
@@ -1478,7 +1481,11 @@
       box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#edf7f4;display:grid;align-content:center;padding:3vh 5vw;font-family:Onest,sans-serif';
       document.body.append(box);
     }
-    box.innerHTML = specialMarkup(p);
+    if(box.dataset.version!==p.revision){
+      box.innerHTML = window.Programme?.render(p,true) || specialMarkup(p);
+      box.dataset.version=p.revision;
+      box.style.background=p.design?.theme==='winter'?'#10274b':'#edf7f4';
+    }
     box.style.fontSize = 'min(3vw,5vh)';
     let size = parseFloat(getComputedStyle(box).fontSize);
     while (size>12 && box.firstElementChild.offsetHeight>innerHeight*.93) box.style.fontSize = (size-=2)+'px';

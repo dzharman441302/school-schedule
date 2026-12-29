@@ -7,8 +7,18 @@ const DAY_CODES = ['ВС','ПН','ВТ','СР','ЧТ','ПТ','СБ'];
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const image=url.pathname.match(/^\/programme\/([a-f0-9-]{36})\.jpg$/i);
+    if(request.method==='GET' && image){
+      const rows=await sheet(env,'Особые_дни');
+      const row=rows.slice(1).find(r=>r[4]===image[1]);
+      const data=row?.slice(7,13).map(x=>String(x).replace(/^~/,'')).join('')||'';
+      if(!data.startsWith('data:image/jpeg;base64,/9j/') || data.length>240000)return new Response('Not found',{status:404});
+      return new Response(Uint8Array.from(atob(data.split(',')[1]),x=>x.charCodeAt(0)),{headers:{
+        'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=120'
+      }});
+    }
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ok:true, service:'school20-max-bot', version:'0.6.0'});
+      return json({ok:true, service:'school20-max-bot', version:'0.7.0'});
     }
     if (request.method === 'GET' && url.pathname === '/stats') {
       const stats = await botStats(env, url.searchParams);
@@ -47,8 +57,8 @@ function safeText(v){return String(v??'').replace(/([*_`\[\]])/g,'\\$1')}
 async function sha(text){const data=new TextEncoder().encode(text),buf=await crypto.subtle.digest('SHA-256',data);return[...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,24)}
 
 async function maxCall(env,method,endpoint,body){const r=await fetch(MAX_API+endpoint,{method,headers:{Authorization:String(env.BOT_TOKEN||''),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),text=await r.text();if(!r.ok)throw new Error(`MAX ${r.status}: ${text.slice(0,300)}`);try{return text?JSON.parse(text):{}}catch{return{text}}}
-async function send(env,userId,text,buttons=[],notify=true){const body={text:String(text).slice(0,4000),format:'markdown',notify};if(buttons.length)body.attachments=keyboard(buttons);return maxCall(env,'POST',`/messages?user_id=${encodeURIComponent(userId)}`,body)}
-async function answer(env,callbackId,text,buttons=[]){const message={text:String(text).slice(0,4000),format:'markdown'};if(buttons.length)message.attachments=keyboard(buttons);return maxCall(env,'POST',`/answers?callback_id=${encodeURIComponent(callbackId)}`,{message})}
+async function send(env,userId,text,buttons=[],notify=true,photo=''){const body={text:String(text).slice(0,4000),format:'markdown',notify};if(buttons.length)body.attachments=keyboard(buttons);if(photo)(body.attachments??=[]).unshift({type:'image',payload:{url:photo}});return maxCall(env,'POST',`/messages?user_id=${encodeURIComponent(userId)}`,body)}
+async function answer(env,callbackId,text,buttons=[],photo=''){const message={text:String(text).slice(0,4000),format:'markdown'};if(buttons.length)message.attachments=keyboard(buttons);if(photo)(message.attachments??=[]).unshift({type:'image',payload:{url:photo}});return maxCall(env,'POST',`/answers?callback_id=${encodeURIComponent(callbackId)}`,{message})}
 
 async function sheet(env,name,opts={}){const range=encodeURIComponent(name),u=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.SPREADSHEET_ID)}/values/${range}?key=${encodeURIComponent(env.SHEETS_API_KEY)}${opts.raw?'&valueRenderOption=UNFORMATTED_VALUE':''}`,headers={Referer:`${String(env.SCHOOL_SITE_URL||'https://sosh20tver.ru').replace(/\/$/,'')}/`},r=await fetch(u,opts.fresh?{headers}:{headers,cf:{cacheTtl:15,cacheEverything:true}});if(!r.ok)throw new Error(`Google Sheets ${name}: ${r.status}`);const d=await r.json();return Array.isArray(d.values)?d.values:[]}
 async function teachers(env){const r=await sheet(env,'Учителя');if(!r.length)return[];const ti=hidx(r[0],['ФИО','Учитель'],0),out=[];r.slice(1).forEach(x=>{const t=String(x[ti]||'').trim();if(t&&!out.includes(t))out.push(t)});return out}
@@ -100,9 +110,19 @@ async function home(env,userId,callbackId=''){const subs=await subsOf(env,userId
 async function chooseTeacher(env,userId,callbackId,page=0){const list=await teachers(env),per=8,pages=Math.max(1,Math.ceil(list.length/per));page=Math.max(0,Math.min(Number(page)||0,pages-1));const rows=list.slice(page*per,page*per+per).map((t,j)=>[cb(t.split(' ')[0],`teacher:${page*per+j}`)]),nav=[];if(page>0)nav.push(cb('←',`teacherpage:${page-1}`));nav.push(cb(`${page+1}/${pages}`,`teacherpage:${page}`));if(page<pages-1)nav.push(cb('→',`teacherpage:${page+1}`));rows.push(nav,[cb('Назад','profile')]);return answer(env,callbackId,'**Выберите преподавателя**',rows)}
 async function chooseClass(env,userId,callbackId){const[list,subs]=await Promise.all([classes(env),subsOf(env,userId)]),rows=[];for(let i=0;i<list.length;i+=3)rows.push(list.slice(i,i+3).map((c,j)=>cb(subs.some(s=>s.kind==='class'&&s.value===c)?`${c} ✓`:c,`class:${i+j}`)));rows.push([cb('Назад','profile')]);return answer(env,callbackId,'**Выберите класс**\nЕсли детей несколько, добавьте классы по одному.',rows)}
 function formatStudent(date,cls,rows,onlyChanges=false,bells=null){let text=`**${safeText(cls)} · ${dayLabel(date)}**\n`;const bounds=bells?boundsLines(rows,bells):[];if(bounds.length)text+=bounds.map(x=>`_${safeText(x)}_`).join('\n')+'\n';const use=onlyChanges?rows.filter(x=>x.status!=='normal'):rows;if(!use.length)return text+(onlyChanges?'\nИзменений нет.':'\nУроков нет.');for(const x of use){text+=`\n**${x.lesson}.** ${x.status==='cancelled'?'ОТМЕНА':safeText(x.subject||'')}${x.room?` · каб. ${safeText(x.room)}`:''}`;if(x.note)text+=` _${safeText(x.note)}_`}return text}
+function programmeExtras(raw,id){
+  let design;
+  try{design=JSON.parse(raw||'{}')}catch{return {}}
+  const {theme,events}=design||{};
+  const photo=['winter','bell','books','flag','spring','sport','lenina','school'].includes(theme)
+    ? 'https://sosh20tver.ru/assets/programmes/'+theme+'.jpg'
+    : theme==='custom'?'https://school-schedule.mark441302.workers.dev/programme/'+id+'.jpg':'';
+  return {photo,events:Array.isArray(events)?events:[]};
+}
 async function programmes(env) {
   const rows=await sheet(env,'Особые_дни',{fresh:true}).catch(()=>[]);
-  return rows.slice(1).filter(r=>r[1]&&r[2]&&r[4]).map(([date,title,text,classes,id,queue])=>({
+  return rows.slice(1).filter(r=>r[1]&&r[2]&&r[4]).map(([date,title,text,classes,id,queue,raw])=>({
+    ...programmeExtras(raw,id),
     date, title, text, classes:String(classes||'').split(',').filter(Boolean).map(normalizeClass),
     id:'programme-'+id, toBot:queue===id, audience:'all', level:'important', files:[]
   }));
@@ -113,7 +133,8 @@ function covers(p,cls) {
 function programmeText(p) {
   return '**'+ruDate(p.date)+' · '+safeText(p.title)+'**\n'+
     (p.classes.length?safeText(p.classes.join(', '))+'\n':'')+
-    p.text.split(/(\*\*[^*\n]+\*\*)/g).map((s,i)=>i%2?'**'+safeText(s.slice(2,-2))+'**':safeText(s)).join('');
+    p.text.split(/(\*\*[^*\n]+\*\*)/g).map((s,i)=>i%2?'**'+safeText(s.slice(2,-2))+'**':safeText(s)).join('')+
+    (p.events||[]).map(e=>'\n\n**'+safeText(e.time)+'**  '+safeText(e.name)+(e.place?'\n'+safeText(e.place):'')).join('');
 }
 function programmeFor(p,subs) {
   return p && subs.some(s=>s.kind==='teacher'||covers(p,s.value));
@@ -135,7 +156,8 @@ async function showDay(env,userId,callbackId,date,onlyChanges=false){
     }
   }
   const text=parts.join('\n\n'),buttons=[[cb('Сегодня','today'),cb('Завтра','tomorrow')],[cb('Меню','home')]];
-  return callbackId?answer(env,callbackId,text,buttons):send(env,userId,text,buttons);
+  const photo=programmeFor(p,subs)?p.photo:'';
+  return callbackId?answer(env,callbackId,text,buttons,photo):send(env,userId,text,buttons,true,photo);
 }
 async function showProfile(env,userId,callbackId,note=''){const[p,subs]=await Promise.all([getProfile(env,userId),subsOf(env,userId)]),lines=subs.length?subs.map(s=>`• ${safeText(subLabel(s))}`).join('\n'):'Пока никого нет.',buttons=[];if(subs.length<MAX_SUBS)buttons.push([cb('+ Класс','add:class'),cb('+ Учитель','add:teacher')]);subs.forEach((s,i)=>buttons.push([cb(`Убрать: ${s.kind==='teacher'?s.value.split(' ')[0]:s.value}`,`del:${i}`)]));buttons.push([cb(p?.notifications?'Уведомления: ВКЛ':'Уведомления: ВЫКЛ','notifications')],[cb('Меню','home')]);return answer(env,callbackId,`${note?`${safeText(note)}\n\n`:''}**Мои подписки**\n${lines}\n\nУведомления приходят по каждому классу и учителю отдельно.`,buttons)}
 // Announcements: sheet «Оповещения» from the panel. ID | Опубликовано | Заголовок | Текст | Тип | Начало |
@@ -251,7 +273,7 @@ async function checkNotices(env,budget,plans=[]){
       if(!noticeFor(n,list)||got.has(`${n.id}|${userId}`))continue;
       if(budget<=0){finished=false;break}
       budget--;
-      try{await send(env,userId,noticeMessage(n),noticeButtons(n),true);count++}
+      try{await send(env,userId,noticeMessage(n),noticeButtons(n),true,n.photo);count++}
       catch(e){console.error('notice',userId,n.id,e?.message||e);if(!/^MAX 4\d\d/.test(String(e?.message))){finished=false;continue}}
       writes.push(env.DB.prepare('INSERT OR REPLACE INTO notice_deliveries(notice_id,user_id,sent_at) VALUES(?,?,?)').bind(n.id,String(userId),now));
     }

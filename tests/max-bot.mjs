@@ -87,11 +87,17 @@ test('special day replaces selected classes only, no automatic MAX broadcast',as
   await b.cron();
   assert.equal(b.sent.length,0);
   b.sheets['Особые_дни'][1][5]='v1';
+  b.sheets['Особые_дни'][1][6]=JSON.stringify({theme:'winter',events:[{time:'09:00',name:'Сбор',place:'Холл'}]});
+  const reply=await b.press(1,'day:'+DATE);
+  assert.match(b.text(reply),/09:00.*Сбор/);
+  assert.equal(reply.body.message.attachments[0].payload.url,'https://sosh20tver.ru/assets/programmes/winter.jpg');
+  b.sent.length=0;
   const hour=new Date().getUTCHours();
   b.env.TIME_ZONE='Etc/GMT'+(hour>=12?'+':'-')+Math.abs(hour-12);
   await b.cron();await b.cron();
   assert.equal(b.sent.length,1);
   assert.match(b.text(b.sent[0]),/Линейка/);
+  assert.equal(b.sent[0].body.attachments[0].type,'image');
 });
 
 test('a parent adds two classes and sees both days at once', async () => {

@@ -129,13 +129,15 @@
   async function loadFreshness() {
     const targets = [...document.querySelectorAll('[data-publish-status]')];
     if (!targets.length) return;
-    let text = 'Публикаций на сегодня ещё нет';
+    let text = 'Изменений уроков на сегодня нет';
     try {
       const rows = await site.loadSheet(sheets.publicationStatus || 'Статус_публикации', { optional: true, ttl: 60000 });
       const today = site.dateKey(site.getSchoolToday());
       const row = (rows || []).slice(1).reverse().find((r) => site.normalizeDateValue(r[0]) === today);
       if (row) text = `Изменения опубликованы в ${String(row[1] || '').trim().replace(/^.*\s/, '').slice(0, 5)}`;
     } catch (_) { text = 'Данные из школьной таблицы'; }
+    await site.loadSpecialDays?.();
+    if(site.specialFor?.(site.getSchoolToday(),site.storageGet('school:selectedClass')))text='На сегодня опубликована программа особого дня';
     targets.forEach((el) => { el.textContent = text; el.hidden = false; });
   }
 
