@@ -83,6 +83,11 @@
     const base = snaps.map((x) => x.key).concat(rating ? [LATE_KEY] : []);
     const available = Object.keys(slides).filter((name) => slides[name]?.available(m));
     view = { m, s, rating, base, available, snaps: new Map(snaps.map((x) => [x.key, x])), keys: withSlides(base, s, available) };
+    if(site.advanceProgramme?.(m.date)&&!onlyToday&&!onlyTips){
+      const keys=view.keys.length?view.keys:['empty'];
+      // Place the notice between pages, so no class loses its scheduled slot.
+      view.keys=keys.flatMap((key,i)=>i%3===0?['advance:'+i,key]:[key]);
+    }
     rotation.setKeys(view.keys);
   }
 
@@ -178,6 +183,9 @@
   function show(turned) {
     const { m, s } = view;
     const key = rotation.current()[0];
+    const advance=kind(key)==='advance';
+    site.specialScreen?.(m.date,advance);
+    if(advance){rotation.sync();return;}
     const stage = document.getElementById('stage');
     stage.classList.toggle('has-tips', view.available.includes(TIPS_KEY));
     stage.classList.toggle('is-today', Boolean(slideFor(key)));
@@ -211,7 +219,8 @@
     if (pages > 1) {
       const next = view.keys[(rotation.page() + 1) % view.keys.length];
       let action = 'Следующая параллель';
-      if (kind(next) === TIPS_KEY && kind(key) === TIPS_KEY) action = 'Следующая рубрика';
+      if(kind(next)==='advance') action='Дальше «Завтра»';
+      else if (kind(next) === TIPS_KEY && kind(key) === TIPS_KEY) action = 'Следующая рубрика';
       else if (slideFor(next) || next === LATE_KEY) action = `Дальше «${gradeLabel(next)}»`;
       else if (slideFor(key)) action = 'Дальше расписание';
       else if (key === LATE_KEY) action = 'Снова расписание';
@@ -238,7 +247,7 @@
 
   function tick() {
     const m = tv.moment(), s = tv.bellState(m), key = tv.stateKey(m, s);
-    site.specialScreen?.(m.date);
+    site.specialScreen?.(m.date,kind(rotation.current()[0])==='advance');
     tv.renderHeader(m, s);
     tv.fit(document.querySelector('.tv-head'));
     if (lastKey && key !== lastKey && view) {
@@ -263,7 +272,7 @@
     });
     try {
       await Promise.all([site.loadSpecialDays?.(), site.loadCalendar?.(), core.loadBells()]);
-      site.specialScreen?.(tv.moment().date);
+      site.specialScreen?.(tv.moment().date,false);
       const [schedule, changes] = await Promise.all([site.loadSheet(SHEETS[0], { fresh: true }), site.loadSheet(SHEETS[1], { fresh: true, optional: true })]);
       scheduleRows = schedule || [];
       changesRows = changes || [];

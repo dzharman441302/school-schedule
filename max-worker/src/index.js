@@ -18,7 +18,7 @@ export default {
       }});
     }
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ok:true, service:'school20-max-bot', version:'0.7.0'});
+      return json({ok:true, service:'school20-max-bot', version:'0.7.1'});
     }
     if (request.method === 'GET' && url.pathname === '/stats') {
       const stats = await botStats(env, url.searchParams);
@@ -134,7 +134,7 @@ function programmeText(p) {
   return '**'+ruDate(p.date)+' · '+safeText(p.title)+'**\n'+
     (p.classes.length?safeText(p.classes.join(', '))+'\n':'')+
     p.text.split(/(\*\*[^*\n]+\*\*)/g).map((s,i)=>i%2?'**'+safeText(s.slice(2,-2))+'**':safeText(s)).join('')+
-    (p.events||[]).map(e=>'\n\n**'+safeText(e.time)+'**  '+safeText(e.name)+(e.place?'\n'+safeText(e.place):'')).join('');
+    (p.events||[]).map(e=>'\n\n**'+safeText((e.date&&e.date!==p.date?ruDate(e.date)+' · ':'')+e.time)+'**  '+safeText(e.name)+(e.place?'\n'+safeText(e.place):'')).join('');
 }
 function programmeFor(p,subs) {
   return p && subs.some(s=>s.kind==='teacher'||covers(p,s.value));

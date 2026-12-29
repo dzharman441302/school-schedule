@@ -19,8 +19,8 @@
   }
   function timer(date,events){
     for(const e of events){
-      const seconds=Math.ceil((Date.parse(date+'T'+e.time+':00+03:00')-Date.now())/1000);
-      if(seconds>0)return 'До начала «'+e.name+'» · '+(seconds>=86400?Math.floor(seconds/86400)+' д. ':'')+
+      const seconds=Math.ceil((Date.parse((e.date||date)+'T'+e.time+':00+03:00')-Date.now())/1000);
+      if(seconds>0)return 'До события «'+e.name+'» · '+(seconds>=86400?Math.floor(seconds/86400)+' д. ':'')+
         [Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
     }
     return '';
@@ -35,9 +35,9 @@
     const cover=src?'<div class="pd-art"><img alt="" src="'+src+'">'+particles+'</div>':'';
     const times=d.countdown&&events.length?'<div class="pd-count" data-pd="'+esc(JSON.stringify([p.date,events]))+'">'+esc(timer(p.date,events))+'</div>':'';
     return '<article class="pd-card pd-'+theme+(bg?' pd-bg':'')+(tv?' pd-tv':'')+'" style="--pd-ink:'+(bg?'#fff':ink)+';--pd-paper:'+paper+';--pd-detail:'+(bg?'#fff':accent)+';--pd-dim:'+shade+'">'+cover+
-      '<div class="pd-copy"><div class="pd-date">'+esc(p.date.split('-').reverse().join('.')+' · '+(p.classes.length?p.classes.join(', '):'Все классы'))+'</div>'+
+      '<div class="pd-copy"><div class="pd-date">'+esc((p.advanceLabel?'ЗАВТРА · ':'')+p.date.split('-').reverse().join('.')+' · '+(p.classes.length?p.classes.join(', '):'Все классы'))+'</div>'+
       '<div class="pd-title">'+esc(p.title)+'</div><div class="pd-text">'+esc(p.text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>')+'</div>'+times+
-      events.map(e=>'<div class="pd-event"><b>'+esc(e.time)+'</b><div><strong>'+esc(e.name)+'</strong>'+(e.place?'<div>'+esc(e.place)+'</div>':'')+'</div></div>').join('')+'</div></article>';
+      events.map(e=>'<div class="pd-event"><b>'+esc(e.time)+(e.date&&e.date!==p.date?'<small style="display:block;font-size:.68em">'+esc(e.date.split('-').reverse().join('.'))+'</small>':'')+'</b><div><strong>'+esc(e.name)+'</strong>'+(e.place?'<div>'+esc(e.place)+'</div>':'')+'</div></div>').join('')+'</div></article>';
   }
   const css = document.createElement('style');
   css.textContent = [
@@ -58,5 +58,5 @@
     const value=timer(...JSON.parse(node.dataset.pd));
     if(node.textContent!==value)node.textContent=value;
   }),1000);
-  window.Programme={themes,image,render};
+  window.Programme={themes,image,render,timer};
 })();

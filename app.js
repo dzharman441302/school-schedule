@@ -1468,10 +1468,20 @@
       '<div style="font-size:1.35em;font-weight:750;margin:.35em 0">'+escapeHtml(p.title)+'</div>'+
       '<div style="white-space:pre-wrap">'+escapeHtml(p.text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>')+'</div></article>';
   }
-  function specialScreen(date) {
-    const p = programme(date);
+  function advanceProgramme(date) {
+    if(programme(date))return null;
+    const next=programme(new Date(date.getTime()+86400000));
+    return next && next.design?.advance!==false ? next : null;
+  }
+  let advanceStart;
+  function specialScreen(date, advanceSlot) {
+    const next=advanceProgramme(date);
+    if(next && advanceStart==null)advanceStart=Date.now();
+    if(!next)advanceStart=null;
+    const visible=advanceSlot??((Date.now()-advanceStart)%60000<15000);
+    const p = next && visible ? {...next,advanceLabel:true} : programme(date);
     let box = document.getElementById('special-screen');
-    if (!p || (p.classes.length && Date.now()%40000 >= 14000)) {
+    if (!p || (!p.advanceLabel && p.classes.length && Date.now()%40000 >= 14000)) {
       box?.remove?.();
       return;
     }
@@ -1481,9 +1491,10 @@
       box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#edf7f4;display:grid;align-content:center;padding:3vh 5vw;font-family:Onest,sans-serif';
       document.body.append(box);
     }
-    if(box.dataset.version!==p.revision){
+    const version=p.revision+(p.advanceLabel?':advance':'');
+    if(box.dataset.version!==version){
       box.innerHTML = window.Programme?.render(p,true) || specialMarkup(p);
-      box.dataset.version=p.revision;
+      box.dataset.version=version;
       box.style.background=p.design?.theme==='winter'?'#10274b':'#edf7f4';
     }
     box.style.fontSize = 'min(3vw,5vh)';
@@ -1497,7 +1508,7 @@
 
 
   window.SchoolSite = Object.freeze({
-    loadSpecialDays, programme, specialFor, specialMarkup, specialScreen,
+    loadSpecialDays, programme, specialFor, specialMarkup, specialScreen, advanceProgramme,
     escapeHtml,
     normalize,
     normalizeClass,

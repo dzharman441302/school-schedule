@@ -31,3 +31,18 @@ assert.equal(template('delete').length,0);
 assert.equal(h.sheets.get('Особые_дни').rows.length,original);
 assert.equal(fs.readFileSync('apps-script/ProgrammeView.html','utf8').replace(/\r/g,''),'<script>\n'+fs.readFileSync('programme.js','utf8').replace(/\r/g,'')+'</script>\n');
 console.log('PASS images, event ordering, templates, preview consistency');
+const timed=change(item.revision,'publish',{...input,design:{advance:false,countdown:true,events:[
+  {date:'2027-01-01',time:'00:00',name:'Новый год'},
+  {date:'2026-12-30',time:'09:00',name:'Линейка'}
+]}});
+assert.equal(timed.design.advance,false);
+assert.equal(timed.design.events[0].name,'Линейка');
+assert.throws(()=>change(timed.revision,'publish',{...input,design:{events:[{date:'2027-02-29',time:'00:00',name:'X'}]}}));
+const ui={window:{},document:{createElement:()=>({}),head:{append(){}}},setInterval(){},Date:{parse:Date.parse,now:()=>Date.parse('2026-12-31T23:59:55+03:00')}};
+vm.runInNewContext(fs.readFileSync('programme.js','utf8'),ui);
+const render=ui.window.Programme;
+assert.match(render.timer('2026-12-30',timed.design.events),/Новый год.*00:00:05/);
+assert.match(render.render({...timed,advanceLabel:true}),/ЗАВТРА/);
+assert.match(render.render(timed),/01.01.2027/);
+assert.doesNotMatch(render.render(timed),/ЗАВТРА/);
+console.log('PASS Moscow midnight, dates, preview and opt-out');

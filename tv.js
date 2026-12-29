@@ -747,6 +747,10 @@
   load();
   tv.syncClock().then(tick);
   setInterval(tick, 5000);
+  setInterval(() => {
+    const date=tv.moment().date;
+    if(site.advanceProgramme?.(date))site.specialScreen(date);
+  },1000);
   setInterval(load, 60000);
   setInterval(tv.syncClock, 30 * 60 * 1000);
 })();

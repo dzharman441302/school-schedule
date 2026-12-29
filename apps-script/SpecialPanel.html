@@ -21,13 +21,13 @@
 #special-dialog .pd-tools>select{width:auto;margin:0;max-width:100%}
 #special-dialog .pd-tools label{flex:1;min-width:120px}
 #special-dialog .pd-tools input[type=range]{display:block;width:100%}
-#special-dialog .pd-row{display:grid;grid-template-columns:110px 1.4fr 1fr 40px;gap:6px;align-items:center;margin:6px 0}
+#special-dialog .pd-row{display:grid;grid-template-columns:150px 105px 1.4fr 1fr 40px;gap:6px;align-items:center;margin:6px 0}
 #special-dialog .pd-row input{min-width:0;width:100%;padding:10px;border:1px solid #becdd8;border-radius:8px;margin:0}
 #special-preview{padding:0;background:#f4f6fb;margin:10px auto;white-space:normal;max-width:100%;font-size:16px}
 #special-preview[data-device=phone]{width:355px}
 #special-preview[data-device=tv]{width:100%;aspect-ratio:16/9;display:grid;align-content:center;overflow:auto;font-size:clamp(12px,2vw,21px)}
 #special-dialog .pd-actions{position:sticky;bottom:-24px;background:white;z-index:3;padding:10px 0;border-top:1px solid #e6eaef}
-@media(max-width:600px){#special-dialog{padding:14px}#special-dialog .pd-row{grid-template-columns:100px 1fr}#special-dialog .pd-actions{bottom:-14px}}
+@media(max-width:600px){#special-dialog{padding:14px}#special-dialog .pd-row{grid-template-columns:1fr 1fr}#special-dialog .pd-actions{bottom:-14px}}
 </style>
 <dialog id="special-dialog" aria-labelledby="special-heading">
 <button id="special-close" style="float:right" class="btn quiet">Закрыть</button>
@@ -38,6 +38,8 @@
 <div id="special-form">
 <p>Обычное расписание сохранится. Рассылка в MAX запускается отдельно.</p>
 <div class="pd-tools"><select aria-label="Шаблоны" id="special-template"><option value="">Мои шаблоны</option></select><button id="special-use" class="btn quiet small">Применить</button><button id="special-delete" class="btn quiet small">Удалить</button><button id="special-keep" class="btn quiet small">Сохранить шаблон</button></div>
+<label><input id="special-advance" type="checkbox"> Показывать на ТВ накануне, <span id="special-advance-date"></span></label>
+<p>Анонс «Завтра» чередуется с расписанием. В сам особый день программа заменит уроки.</p>
 <div id="special-themes"></div>
 <div id="special-photo-box" hidden><label>Загрузить фотографию или афишу<input type="file" id="special-file" accept="image/jpeg,image/png,image/webp"></label><p>Можно вставить картинку из буфера обмена с помощью Ctrl + V. До 15 МБ.</p><img id="special-thumb" alt="" hidden style="max-height:115px;max-width:100%"></div>
 <div class="pd-tools" id="special-options">
@@ -53,7 +55,7 @@
 <div id="special-events"></div>
 <button class="btn quiet" id="special-add">+ Добавить мероприятие</button>
 <label><input type="checkbox" id="special-countdown"> Обратный отсчёт</label>
-<p>До 8 мероприятий, время московское. Отсчёт идёт до ближайшего события.</p>
+<p>До 8 мероприятий. У каждого своя дата и московское время. Отсчёт идёт до ближайшего события.</p>
 <div class="pd-tools"><button class="btn quiet" id="special-view">Предпросмотр</button>
 <select aria-label="Устройство" id="special-device"><option value="phone">Телефон</option><option value="desktop">Компьютер</option><option value="tv">Телевизор</option></select></div>
 <div id="special-preview" hidden></div>

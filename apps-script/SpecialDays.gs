@@ -57,9 +57,11 @@ function specialDesign_(input) {
   const events=(d.events||[]).map(e=>{
     const time=String(e.time||''), name=String(e.name||'').trim(), place=String(e.place||'').trim();
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!name||name.length>80||place.length>64) throw new Error('Для каждого мероприятия укажите время и название.');
-    return {time,name,place};
-  }).sort((a,b)=>a.time.localeCompare(b.time));
-  return {design:{theme,position:d.position==='background'?'background':'cover',shade:Math.min(90,Math.max(30,Number(d.shade)||60)),
+    const date=String(e.date||'');
+    if(date)validateIsoDate_(date);
+    return {date,time,name,place};
+  }).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  return {design:{advance:d.advance!==false,theme,position:d.position==='background'?'background':'cover',shade:Math.min(90,Math.max(30,Number(d.shade)||60)),
     effect:['snow','lights','confetti'].includes(d.effect)?d.effect:'none',countdown:!!d.countdown,events},photo};
 }
 function specialChunks_(photo) {
@@ -83,7 +85,8 @@ function specialTemplates(token,action,name,input) {
     if(action==='save'){
       if(!name||name.length>60||/^[=+\-@']/.test(name))throw new Error('Введите название шаблона до 60 знаков.');
       const {design,photo}=specialDesign_(input);
-      const data={title:String(input.title||'').slice(0,100),text:String(input.text||'').slice(0,1200),design,classes:input.classes||[]};
+      if(input.sourceDate)validateIsoDate_(input.sourceDate);
+      const data={sourceDate:input.sourceDate||'',title:String(input.title||'').slice(0,100),text:String(input.text||'').slice(0,1200),design,classes:input.classes||[]};
       sh.getRange(i<0?sh.getLastRow()+1:i+2,1,1,8).setNumberFormat('@').setValues([[name,JSON.stringify(data),...specialChunks_(photo)]]);
       if(i<0)rows.push([name]);
     } else if(action==='delete'&&i>=0){sh.deleteRow(i+2);rows.splice(i,1);}

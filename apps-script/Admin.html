@@ -808,17 +808,17 @@ function setupSpecialDay(){
  const rows=()=>[...el('events').children];
  function design(){
    const events=rows().map(row=>{
-     const [a,b,c]=row.querySelectorAll('input');
-     return {time:a.value,name:b.value.trim(),place:c.value.trim()};
-   }).sort((a,b)=>a.time.localeCompare(b.time));
-   return {theme,position:el('position').value,shade:Number(el('shade').value),effect:el('effect').value,countdown:el('countdown').checked,events};
+     const [day,a,b,c]=row.querySelectorAll('input');
+     return {date:day.value,time:a.value,name:b.value.trim(),place:c.value.trim()};
+   }).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+   return {advance:el('advance').checked,theme,position:el('position').value,shade:Number(el('shade').value),effect:el('effect').value,countdown:el('countdown').checked,events};
  }
  function eventRow(e={}){
    if(rows().length>=8)return;
    const node=document.createElement('div');
    node.className='pd-row';
-   node.innerHTML='<input aria-label="Время" type="time"><input aria-label="Мероприятие" type="text" maxlength="80" placeholder="Мероприятие или классы"><input aria-label="Место" type="text" maxlength="64" placeholder="Где"><button class="btn quiet small" aria-label="Убрать мероприятие">×</button>';
-   node.querySelectorAll('input').forEach((x,i)=>x.value=[e.time,e.name,e.place][i]||'');
+   node.innerHTML='<input aria-label="Дата мероприятия" type="date"><input aria-label="Время" type="time"><input aria-label="Мероприятие" type="text" maxlength="80" placeholder="Мероприятие или классы"><input aria-label="Место" type="text" maxlength="64" placeholder="Где"><button class="btn quiet small" aria-label="Убрать мероприятие">×</button>';
+   node.querySelectorAll('input').forEach((x,i)=>x.value=[e.date||saved.date,e.time,e.name,e.place][i]||'');
    el('events').append(node);
    node.querySelector('button').onclick=()=>{node.remove();sync();};
  }
@@ -829,6 +829,8 @@ function setupSpecialDay(){
    el('position').value=d.position||'cover';el('shade').value=d.shade||60;
    el('effect').value=d.effect||(theme==='winter'?'snow':'none');
    el('countdown').checked=d.countdown!==false;
+   el('advance').checked=d.advance!==false;
+   el('advance-date').textContent=label(addDays(saved.date,-1));
    el('events').replaceChildren();(d.events||[]).forEach(eventRow);
  }
  function updateDesign(input){
@@ -877,7 +879,7 @@ function setupSpecialDay(){
  });
  function validation(input){
    if(input.design.theme==='custom'&&!photo)return 'Сначала загрузите картинку.';
-   if(input.design.events.some(e=>!e.time||!e.name))return 'Укажите время и название каждого мероприятия.';
+   if(input.design.events.some(e=>!e.date||!e.time||!e.name))return 'Укажите дату, время и название каждого мероприятия.';
  }
  async function templates(action){
    let name=el('template').value;
@@ -891,12 +893,13 @@ function setupSpecialDay(){
    const id=request;
    if(action!=='list')busy=el('controls').disabled=el('close').disabled=true;
    try{
-     const out=await call('specialTemplates',state.token,action,name,action==='save'?read():null);
+     const out=await call('specialTemplates',state.token,action,name,action==='save'?{...read(),sourceDate:saved.date}:null);
      if(id!==request)return;
      if(action==='load'){
        el('title').value=out.title;el('text').value=out.text;
        el('scope').value=out.classes.length?'some':'all';
        el('classes').querySelectorAll('input').forEach(x=>x.checked=out.classes.includes(x.value));
+       if(out.design?.events)out.design.events.forEach(e=>{if(e.date&&out.sourceDate)e.date=addDays(saved.date,Math.round((Date.parse(e.date)-Date.parse(out.sourceDate))/86400000));});
        applyDesign(out);sync();status('Шаблон загружен. Проверьте классы и время перед публикацией.');
      }else{
        el('template').innerHTML='<option value="">Мои шаблоны</option>'+out.map(n=>'<option>'+esc(n)+'</option>').join('');
